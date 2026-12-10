@@ -1,9 +1,4 @@
 # LatticeBAS: An Automated Breach-and-Attack Simulator with Dynamic Dominator-Based Lateral Path & Defensive-Chokepoint Analysis
-
-**Version:** v0.1.0 (POC Design Baseline)  
-**Language:** Python 3.14 or above  
-**Application:** Python Desktop Application
-
 LatticeBAS is a deterministic, BAS-inspired (Breach-and-Attack-Simulation) enterprise access-transition analysis tool. It models a synthetic enterprise as a directed acyclic graph (DAG), classifies scenarios with a multi-branch symbolic decision tree, and incrementally maintains a dominator tree using a Link-Cut Tree-backed algorithm as defensive controls disable modeled transitions. LatticeBAS is a simulation and analysis POC. It does not execute exploits, scan real networks, harvest credentials, interact with endpoints, or measure live EDR/SIEM detection.
 
 ## Overview
