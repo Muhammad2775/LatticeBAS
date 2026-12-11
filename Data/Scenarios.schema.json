@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LatticeBAS Scenario Catalog",
+  "description": "Version 1 schema for bundled scenario presets. Cross-file asset and topology references are checked by application code.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "topology_id", "scenarios"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "topology_id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{2,63}$" },
+    "scenarios": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/scenario" }
+    }
+  },
+  "$defs": {
+    "scenario": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scenario_id", "family_id", "name", "entry_category",
+        "default_source_asset_id", "default_target_asset_id",
+        "default_defense_posture", "default_target_criticality",
+        "incident_references", "description"
+      ],
+      "properties": {
+        "scenario_id": { "type": "string", "pattern": "^S[0-9]{2}[A-Z]?_[A-Z0-9_]+$" },
+        "family_id": { "type": "string", "pattern": "^F[0-9]{2}_[A-Z0-9_]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "entry_category": {
+          "type": "string",
+          "enum": ["third_party", "payment_service", "tenant_workload", "build_management", "legacy_remote_access"]
+        },
+        "default_source_asset_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" },
+        "default_target_asset_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" },
+        "default_defense_posture": { "type": "string", "enum": ["weak", "standard", "hardened"] },
+        "default_target_criticality": { "type": "string", "enum": ["business", "high", "critical"] },
+        "incident_references": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^(I|II|III|IV|V)-[0-9]+$" },
+          "uniqueItems": true
+        },
+        "description": { "type": "string", "minLength": 1, "maxLength": 500 }
+      }
+    }
+  }
+}
