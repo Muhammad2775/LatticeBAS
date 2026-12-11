@@ -1,0 +1,589 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Muhammad2775/LatticeBAS/blob/main/Documentation/Schemas/RunDetails.schema.json",
+  "title": "LatticeBAS Run Details Record",
+  "description": "Version 1 canonical JSON output for one LatticeBAS simulation run.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "created_at_utc",
+    "application_version",
+    "topology",
+    "scenario",
+    "policy",
+    "run_status",
+    "baseline",
+    "mutations",
+    "snapshots",
+    "analysis",
+    "metrics",
+    "artifacts",
+    "diagnostics"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}T[0-9]{6}Z_[0-9a-f]{8}$"
+    },
+    "created_at_utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "application_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "topology": {
+      "$ref": "#/$defs/topology"
+    },
+    "scenario": {
+      "$ref": "#/$defs/scenario"
+    },
+    "policy": {
+      "$ref": "#/$defs/policy"
+    },
+    "run_status": {
+      "enum": [
+        "completed",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "baseline": {
+      "$ref": "#/$defs/snapshot"
+    },
+    "mutations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/mutation"
+      }
+    },
+    "snapshots": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/snapshot"
+      }
+    },
+    "analysis": {
+      "$ref": "#/$defs/analysis"
+    },
+    "metrics": {
+      "$ref": "#/$defs/metrics"
+    },
+    "artifacts": {
+      "$ref": "#/$defs/artifacts"
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "topology": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "topology_id",
+        "name",
+        "asset_count",
+        "transition_count"
+      ],
+      "properties": {
+        "topology_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{2,63}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "asset_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "transition_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scenario_id",
+        "family_id",
+        "entry_category",
+        "defense_posture",
+        "target_criticality",
+        "source_asset_id",
+        "target_asset_id"
+      ],
+      "properties": {
+        "scenario_id": {
+          "type": "string",
+          "pattern": "^S[0-9]{2}[A-Z]?_[A-Z0-9_]+$"
+        },
+        "family_id": {
+          "type": "string",
+          "pattern": "^F[0-9]{2}_[A-Z0-9_]+$"
+        },
+        "entry_category": {
+          "enum": [
+            "third_party",
+            "payment_service",
+            "tenant_workload",
+            "build_management",
+            "legacy_remote_access"
+          ]
+        },
+        "defense_posture": {
+          "enum": [
+            "weak",
+            "standard",
+            "hardened"
+          ]
+        },
+        "target_criticality": {
+          "enum": [
+            "business",
+            "high",
+            "critical"
+          ]
+        },
+        "source_asset_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "target_asset_id": {
+          "$ref": "#/$defs/identifier"
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "policy_id",
+        "policy_name",
+        "blocked_transition_classes",
+        "decision_trace",
+        "matched_edge_ids",
+        "unmatched_transition_classes"
+      ],
+      "properties": {
+        "policy_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "policy_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "blocked_transition_classes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "decision_trace": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "matched_edge_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "unmatched_transition_classes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "snapshot_id",
+        "snapshot_kind",
+        "mutation_index",
+        "source_asset_id",
+        "reachable_asset_ids",
+        "immediate_dominators",
+        "dominator_depths",
+        "active_transition_ids"
+      ],
+      "properties": {
+        "snapshot_id": {
+          "type": "string",
+          "pattern": "^SNAP_[0-9]{4,}$"
+        },
+        "snapshot_kind": {
+          "enum": [
+            "baseline",
+            "mutation"
+          ]
+        },
+        "mutation_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source_asset_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "reachable_asset_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "immediate_dominators": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "dominator_depths": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "active_transition_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        }
+      }
+    },
+    "mutation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mutation_id",
+        "mutation_index",
+        "edge_id",
+        "source_asset_id",
+        "destination_asset_id",
+        "transition_class",
+        "deletion_origin",
+        "caused_by_mutation_id",
+        "deletion_reason",
+        "mutation_status",
+        "target_status_before",
+        "target_status_after",
+        "reachable_count_before",
+        "reachable_count_after",
+        "disconnected_asset_ids",
+        "affected_candidate_count",
+        "changed_immediate_dominator_asset_ids",
+        "boundary_transition_ids",
+        "lct_link_count",
+        "lct_cut_count",
+        "lct_lca_count",
+        "update_duration_ns",
+        "snapshot_id"
+      ],
+      "properties": {
+        "mutation_id": {
+          "type": "string",
+          "pattern": "^M[0-9]{4,}$"
+        },
+        "mutation_index": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "edge_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "source_asset_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "destination_asset_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "transition_class": {
+          "$ref": "#/$defs/identifier"
+        },
+        "deletion_origin": {
+          "enum": [
+            "policy",
+            "induced"
+          ]
+        },
+        "caused_by_mutation_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "deletion_reason": {
+          "type": "string"
+        },
+        "mutation_status": {
+          "enum": [
+            "applied",
+            "already_disabled",
+            "no_reachable_effect"
+          ]
+        },
+        "target_status_before": {
+          "enum": [
+            "reachable",
+            "unreachable",
+            "unknown",
+            null
+          ]
+        },
+        "target_status_after": {
+          "enum": [
+            "reachable",
+            "unreachable",
+            "unknown",
+            null
+          ]
+        },
+        "reachable_count_before": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reachable_count_after": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "disconnected_asset_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "affected_candidate_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "changed_immediate_dominator_asset_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "boundary_transition_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "lct_link_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lct_cut_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lct_lca_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "update_duration_ns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "snapshot_id": {
+          "type": "string",
+          "pattern": "^SNAP_[0-9]{4,}$"
+        }
+      }
+    },
+    "analysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target_status",
+        "target_dominator_chain",
+        "intermediate_chokepoints",
+        "witness_path"
+      ],
+      "properties": {
+        "target_status": {
+          "enum": [
+            "reachable",
+            "unreachable"
+          ]
+        },
+        "target_dominator_chain": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/identifier"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "intermediate_chokepoints": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "witness_path": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/identifier"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "baseline_reachable_count",
+        "final_reachable_count",
+        "disconnected_asset_count",
+        "baseline_dominator_count",
+        "final_dominator_count",
+        "final_intermediate_chokepoint_count",
+        "requested_deletion_count",
+        "applied_deletion_count",
+        "changed_immediate_dominator_count",
+        "initial_build_duration_ns",
+        "total_update_duration_ns",
+        "lct_link_count",
+        "lct_cut_count",
+        "lct_lca_count"
+      ],
+      "properties": {
+        "baseline_reachable_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "final_reachable_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "disconnected_asset_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "baseline_dominator_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "final_dominator_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "final_intermediate_chokepoint_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "requested_deletion_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "applied_deletion_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "changed_immediate_dominator_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "initial_build_duration_ns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_update_duration_ns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lct_link_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lct_cut_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lct_lca_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "summary_csv",
+        "mutations_csv",
+        "dominators_csv",
+        "details_json",
+        "graph_pngs"
+      ],
+      "properties": {
+        "summary_csv": {
+          "$ref": "#/$defs/identifier"
+        },
+        "mutations_csv": {
+          "$ref": "#/$defs/identifier"
+        },
+        "dominators_csv": {
+          "$ref": "#/$defs/identifier"
+        },
+        "details_json": {
+          "$ref": "#/$defs/identifier"
+        },
+        "graph_pngs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}
