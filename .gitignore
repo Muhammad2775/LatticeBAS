@@ -1,0 +1,62 @@
+# Python bytecode and interpreter artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+
+# Virtual environments and local Python tooling
+.venv/
+venv/
+env/
+ENV/
+.python-version.local
+
+# UV and Python build/package artifacts
+.uv/
+build/
+dist/
+*.egg-info/
+.eggs/
+wheelhouse/
+
+# Linters, type checkers, test runners, and coverage
+.ruff_cache/
+.ty_cache/
+.pytest_cache/
+.mypy_cache/
+.pyre/
+.dmypy.json
+.coverage
+.coverage.*
+htmlcov/
+
+# IDE/editor and operating-system files
+.idea/
+.vs/
+.vscode/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+~$*
+
+# Local environment/secrets files (never commit credentials)
+.env
+.env.*
+!.env.example
+
+# Generated LatticeBAS outputs; keep the directories in Git
+Reports/Graphs/*
+!Reports/Graphs/.gitkeep
+Reports/Runs/*
+!Reports/Runs/.gitkeep
+Reports/Validation/*
+!Reports/Validation/.gitkeep
