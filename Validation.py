@@ -46,6 +46,7 @@ from LatticeBAS import (
     MUTATIONS_CSV_COLUMNS,
     SUMMARY_CSV_COLUMNS,
     LatticeBASApplication,
+    _count_applied_deletions,
     RunReportBundle,
     export_run_records,
 )
@@ -624,6 +625,29 @@ class EndToEndContractTests(unittest.TestCase):
                     preset.scenario_id,
                 )
 
+                # The frozen v1 field applied_deletion_count counts transitions
+                # actually removed from RunGraph. It must not exclude a valid
+                # edge deletion merely because the source-rooted analysis had
+                # no additional reachable-state work to perform.
+                expected_removed = sum(
+                    item.deletion.was_enabled for item in result["mutation_results"]
+                )
+                summary = result["report_bundle"].summary
+                metrics = result["report_bundle"].details["metrics"]
+                self.assertEqual(
+                    summary["requested_deletion_count"],
+                    len(result["mutation_results"]),
+                )
+                self.assertEqual(summary["applied_deletion_count"], expected_removed)
+                self.assertEqual(metrics["applied_deletion_count"], expected_removed)
+                self.assertEqual(
+                    summary["applied_deletion_count"],
+                    sum(
+                        item.mutation_status != "already_disabled"
+                        for item in result["mutation_results"]
+                    ),
+                )
+
     def test_E06_every_transition_has_explicit_synthetic_access_assumption(self) -> None:
         topology = load_topology(DEFAULT_TOPOLOGY_PATH)
         self.assertEqual(len(topology.transitions), 37)
@@ -721,6 +745,27 @@ class EndToEndContractTests(unittest.TestCase):
             self.assertIsNone(result["target_dominator_chain"])
             self.assertIsNone(result["witness_path"])
             self.assertEqual(result["report_bundle"].details["analysis"]["target_status"], "unreachable")
+
+class ReportMetricSemanticsTests(unittest.TestCase):
+    """Regression tests for the distinction between edge and analysis effects."""
+
+    def test_applied_deletion_count_includes_no_reachable_effect_removals(self) -> None:
+        results = (
+            SimpleNamespace(
+                deletion=SimpleNamespace(was_enabled=True),
+                mutation_status="applied",
+            ),
+            SimpleNamespace(
+                deletion=SimpleNamespace(was_enabled=True),
+                mutation_status="no_reachable_effect",
+            ),
+            SimpleNamespace(
+                deletion=SimpleNamespace(was_enabled=False),
+                mutation_status="already_disabled",
+            ),
+        )
+        self.assertEqual(_count_applied_deletions(results), 2)
+
 
 class PropertyAndRandomizedTests(unittest.TestCase):
     """Additional high-value property tests beyond the 40-case contract set."""
