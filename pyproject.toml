@@ -3,7 +3,7 @@ name = "latticebas"
 version = "0.1.0"
 description = "Deterministic BAS-inspired tool for modeling enterprise access transitions as a DAG, applying symbolic defensive policies, and incrementally maintaining dominators with a Link-Cut Tree to reveal reachable assets and mandatory defensive chokepoints."
 readme = "README.md"
-requires-python = ">=3.14.5,<3.15"
+requires-python = "==3.14.5"
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Environment :: Win32 (MS Windows)",
@@ -50,4 +50,3 @@ line-ending = "lf"
 
 [tool.ty.environment]
 python-version = "3.14.5"
-
