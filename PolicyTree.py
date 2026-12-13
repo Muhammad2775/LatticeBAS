@@ -1,12 +1,9 @@
 """Deterministic multi-branch defensive policy engine for LatticeBAS.
 
-The policy tree is a symbolic, explainable classifier. It is not trained and
-uses no ML, SLM, or LLM. Its only responsibility is to translate categorical
-scenario inputs into ordered transition classes that the application may
-request the graph model to disable. It must never mutate a graph directly.
-
-The exact branch table and decision trace are implementation work items. Keep
-the fan-out explicit and ensure target criticality affects the final policy.
+This is a transparent symbolic decision tree, not a trained classifier.  The
+policy output is a list of transition classes to restrict; the application
+resolves those classes to concrete edge IDs and records the mapping.  The
+policy function never mutates a graph.
 """
 
 from __future__ import annotations
@@ -16,55 +13,38 @@ from enum import StrEnum
 
 
 class EntryCategory(StrEnum):
-    """Supported initial-access scenario categories."""
-
     THIRD_PARTY = "third_party"
     PAYMENT_SERVICE = "payment_service"
     TENANT_WORKLOAD = "tenant_workload"
     BUILD_MANAGEMENT = "build_management"
     LEGACY_REMOTE_ACCESS = "legacy_remote_access"
 
-
 class DefensePosture(StrEnum):
-    """Defensive configuration selected for a simulation run."""
-
     WEAK = "weak"
     STANDARD = "standard"
     HARDENED = "hardened"
 
-
 class TargetCriticality(StrEnum):
-    """Policy-level target importance classification."""
-
     BUSINESS = "business"
     HIGH = "high"
     CRITICAL = "critical"
 
-
 @dataclass(frozen=True, slots=True)
 class PolicyInput:
-    """Categorical inputs consumed by the multi-branch decision tree."""
-
     entry_category: EntryCategory
     defense_posture: DefensePosture
     target_criticality: TargetCriticality
 
-
 @dataclass(frozen=True, slots=True)
 class ControlPolicy:
-    """Immutable policy returned by one complete decision-tree evaluation."""
-
     policy_id: str
     policy_name: str
     blocked_transition_classes: tuple[str, ...]
     policy_description: str
     decision_trace: tuple[str, ...]
 
-
 @dataclass(frozen=True, slots=True)
 class ScenarioPreset:
-    """Bundled scenario metadata loaded from Scenarios.json."""
-
     scenario_id: str
     family_id: str
     name: str
@@ -76,20 +56,104 @@ class ScenarioPreset:
     incident_references: tuple[str, ...]
     description: str
 
+# Ordered class lists are intentionally explicit and reviewable.  Each level
+# adds restrictions to the preceding level; class IDs must match the topology.
+_ENTRY_RULES: dict[EntryCategory, dict[DefensePosture, tuple[str, ...]]] = {
+    EntryCategory.THIRD_PARTY: {
+        DefensePosture.WEAK: ("vendor_dormant_trust",),
+        DefensePosture.STANDARD: ("vendor_dormant_trust", "vendor_cross_account_role"),
+        DefensePosture.HARDENED: (
+            "vendor_dormant_trust", "vendor_cross_account_role",
+            "vendor_secrets_access", "vendor_decoy_route",
+        ),
+    },
+    EntryCategory.PAYMENT_SERVICE: {
+        DefensePosture.WEAK: ("payment_api_to_application",),
+        DefensePosture.STANDARD: (
+            "payment_api_to_application", "payment_api_to_orchestrator",
+            "payment_api_to_secrets",
+        ),
+        DefensePosture.HARDENED: (
+            "payment_api_to_application", "payment_api_to_orchestrator",
+            "payment_api_to_secrets", "application_to_payment",
+            "payment_to_card_data", "payment_to_customer_data",
+        ),
+    },
+    EntryCategory.TENANT_WORKLOAD: {
+        DefensePosture.WEAK: ("tenant_host_access",),
+        DefensePosture.STANDARD: ("tenant_host_access", "tenant_management_boundary"),
+        DefensePosture.HARDENED: (
+            "tenant_host_access", "tenant_management_boundary",
+            "tenant_shared_storage_access", "tenant_decoy_route",
+        ),
+    },
+    EntryCategory.BUILD_MANAGEMENT: {
+        DefensePosture.WEAK: ("build_artifact_publish",),
+        DefensePosture.STANDARD: (
+            "build_artifact_publish", "source_to_artifact_trust",
+            "artifact_to_management_trust",
+        ),
+        DefensePosture.HARDENED: (
+            "build_artifact_publish", "source_to_artifact_trust",
+            "artifact_to_management_trust", "artifact_to_identity_trust",
+            "artifact_to_admin_boundary", "admin_to_management",
+        ),
+    },
+    EntryCategory.LEGACY_REMOTE_ACCESS: {
+        DefensePosture.WEAK: ("legacy_vpn_internal_access",),
+        DefensePosture.STANDARD: (
+            "legacy_vpn_internal_access", "legacy_vpn_admin_access",
+            "corporate_to_admin_jump",
+        ),
+        DefensePosture.HARDENED: (
+            "legacy_vpn_internal_access", "legacy_vpn_admin_access",
+            "corporate_to_admin_jump", "corporate_to_application",
+            "corporate_to_secrets", "admin_to_management",
+        ),
+    },
+}
+
+_CRITICALITY_ADDITIONS: dict[TargetCriticality, tuple[str, ...]] = {
+    TargetCriticality.BUSINESS: (),
+    TargetCriticality.HIGH: (
+        "vendor_secrets_access", "payment_api_to_secrets", "corporate_to_secrets",
+    ),
+    TargetCriticality.CRITICAL: (
+        "vendor_secrets_access", "payment_api_to_secrets", "corporate_to_secrets",
+        "admin_to_identity", "management_to_identity", "management_to_backup",
+        "identity_to_backup", "identity_to_customer_data", "secrets_to_customer_data",
+        "secrets_to_payment_data",
+    ),
+}
 
 def evaluate_policy(policy_input: PolicyInput) -> ControlPolicy:
-    """Evaluate the multiway decision tree and return an explainable policy.
+    """Evaluate entry, posture, and criticality branches deterministically."""
+    if not isinstance(policy_input, PolicyInput):
+        raise TypeError("policy_input must be a PolicyInput instance.")
+    try:
+        entry = EntryCategory(policy_input.entry_category)
+        posture = DefensePosture(policy_input.defense_posture)
+        criticality = TargetCriticality(policy_input.target_criticality)
+    except ValueError as exc:
+        raise ValueError(f"Unsupported policy input: {exc}") from exc
 
-    TODO:
-        1. Branch first on EntryCategory.
-        2. Apply a three-way DefensePosture branch within each entry branch.
-        3. Apply TargetCriticality as an explicit leaf modifier.
-        4. Return stable, deduplicated transition-class identifiers in a fixed
-           order, plus a branch-by-branch decision trace.
-        5. Reject unsupported inputs rather than silently selecting a default.
-
-    The decision table must be documented and tested against all accepted
-    categorical combinations. The output is data; this function performs no
-    graph mutation and performs no filesystem or GUI operation.
-    """
-    raise NotImplementedError("The defensive policy decision tree is pending.")
+    base = list(_ENTRY_RULES[entry][posture])
+    trace = [f"Entry branch: {entry.value}.", f"Defense-posture branch: {posture.value}."]
+    additions = _CRITICALITY_ADDITIONS[criticality]
+    trace.append(f"Target-criticality branch: {criticality.value}.")
+    if additions:
+        trace.append("Criticality modifier adds restrictions on sensitive-data and privileged-management transitions.")
+    else:
+        trace.append("Business-criticality modifier adds no additional transition classes.")
+    blocked = tuple(dict.fromkeys((*base, *additions)))
+    token = f"{entry.value}_{posture.value}_{criticality.value}".upper()
+    return ControlPolicy(
+        policy_id=f"POL_{token}",
+        policy_name=f"{entry.value.replace('_', ' ').title()} / {posture.value.title()} / {criticality.value.title()}",
+        blocked_transition_classes=blocked,
+        policy_description=(
+            f"Restricts {len(blocked)} transition class(es) under the selected entry, "
+            f"defense-posture, and target-criticality branches."
+        ),
+        decision_trace=tuple(trace),
+    )
