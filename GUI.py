@@ -1,4 +1,4 @@
-"""Minimal, fixed-size dark GUI shell for LatticeBAS.
+"""Minimal, resizable dark GUI shell for LatticeBAS.
 Presentation responsibilities only:
     - Collect topology/scenario selections and invoke controller callbacks.
     - Display Enterprise Graph and Dominator Tree canvases.
@@ -43,8 +43,10 @@ COLORS: dict[str, str] = {
     "disabled": "#626B76",
 }
 
-WINDOW_WIDTH = 1920
-WINDOW_HEIGHT = 1080
+WINDOW_WIDTH = 1600
+WINDOW_HEIGHT = 900
+WINDOW_MIN_WIDTH = 1280
+WINDOW_MIN_HEIGHT = 720
 
 @dataclass(frozen=True, slots=True)
 class GUIRunRequest:
@@ -115,12 +117,15 @@ class InteractiveGraphCanvas(ctk.CTkFrame):
         self.axes.set_ylim(self._home_ylim)
         self.canvas.draw_idle()
 
-    def set_node_positions(self, positions: Mapping[str, Any]) -> None:
-        """Publish current rendered node coordinates for click hit-testing."""
-        self._node_positions = {
+    def set_node_positions(self, positions: Mapping[str, Any]) -> bool:
+        """Publish node coordinates and report whether the layout changed."""
+        updated = {
             node_id: (float(position[0]), float(position[1]))
             for node_id, position in positions.items()
         }
+        changed = updated != self._node_positions
+        self._node_positions = updated
+        return changed
 
     def set_node_select_callback(
         self, callback: Callable[[str | None], None] | None
@@ -142,11 +147,18 @@ class InteractiveGraphCanvas(ctk.CTkFrame):
         self,
         x_limits: tuple[float, float],
         y_limits: tuple[float, float],
+        *,
+        force_fit: bool = False,
     ) -> None:
         """Set renderer-provided bounds for Fit to View and Reset View."""
+        changed = x_limits != self._home_xlim or y_limits != self._home_ylim
         self._home_xlim = x_limits
         self._home_ylim = y_limits
-        self.fit_to_view()
+        # Re-rendering an unchanged topology should not reset the user's
+        # viewport. A changed node layout, however, must be fitted even when
+        # the outer coordinate bounds happen to remain numerically identical.
+        if changed or force_fit:
+            self.fit_to_view()
 
     def _on_mouse_press(self, event: Any) -> None:
         """Capture a potential pan or click gesture on the graph axes."""
@@ -257,22 +269,140 @@ def _snapshot_target_chain(snapshot: Any, target_id: str, source_id: str) -> tup
     chain.reverse()
     return tuple(chain)
 
-def _set_canvas_bounds(canvas: InteractiveGraphCanvas, positions: Mapping[str, Any]) -> None:
+def _set_canvas_bounds(
+    canvas: InteractiveGraphCanvas,
+    positions: Mapping[str, Any],
+    *,
+    force_fit: bool = False,
+) -> None:
     """Set safe plot limits and remember them for Fit/Reset View."""
     if not positions:
-        canvas.set_home_bounds((-1.0, 1.0), (-1.0, 1.0))
+        canvas.set_home_bounds((-1.0, 1.0), (-1.0, 1.0), force_fit=force_fit)
         return
     xs = [float(position[0]) for position in positions.values()]
     ys = [float(position[1]) for position in positions.values()]
     x_span = max(max(xs) - min(xs), 0.25)
     y_span = max(max(ys) - min(ys), 0.25)
-    x_pad = x_span * 0.18
-    y_pad = y_span * 0.20
-    canvas.set_home_bounds((min(xs) - x_pad, max(xs) + x_pad),
-                           (min(ys) - y_pad, max(ys) + y_pad))
+    x_pad = max(x_span * 0.12, 0.45)
+    y_pad = max(y_span * 0.16, 0.45)
+    canvas.set_home_bounds(
+        (min(xs) - x_pad, max(xs) + x_pad),
+        (min(ys) - y_pad, max(ys) + y_pad),
+        force_fit=force_fit,
+    )
+
+
+def _layered_dag_positions(
+    graph: nx.DiGraph,
+    *,
+    order_key: Callable[[str], str] | None = None,
+) -> dict[str, tuple[float, float]]:
+    """Return stable left-to-right positions from longest-path DAG layers.
+
+    The layout is derived from the immutable topology, not the active-edge
+    snapshot. Consequently, nodes keep the same coordinates while mutations
+    disable transitions and the user moves through the timeline.
+    """
+    if not graph:
+        return {}
+    key = order_key or (lambda node_id: node_id)
+    layer_by_node: dict[str, int] = {}
+    for node_id in nx.topological_sort(graph):
+        predecessors = tuple(graph.predecessors(node_id))
+        layer_by_node[node_id] = (
+            max(layer_by_node[parent] + 1 for parent in predecessors)
+            if predecessors else 0
+        )
+
+    nodes_by_layer: dict[int, list[str]] = {}
+    for node_id, layer in layer_by_node.items():
+        nodes_by_layer.setdefault(layer, []).append(node_id)
+
+    positions: dict[str, tuple[float, float]] = {}
+    horizontal_gap = 3.4
+    vertical_gap = 2.15
+    for layer, node_ids in sorted(nodes_by_layer.items()):
+        ordered_nodes = sorted(node_ids, key=key)
+        vertical_center = (len(ordered_nodes) - 1) / 2.0
+        for index, node_id in enumerate(ordered_nodes):
+            positions[node_id] = (
+                float(layer) * horizontal_gap,
+                (vertical_center - index) * vertical_gap,
+            )
+    return positions
+
+
+def _rooted_tree_positions(
+    graph: nx.DiGraph,
+    root_id: str,
+    *,
+    order_key: Callable[[str], str] | None = None,
+) -> dict[str, tuple[float, float]]:
+    """Lay out a rooted dominator tree deterministically, leaves left-to-right."""
+    if not graph:
+        return {}
+    if root_id not in graph:
+        return _layered_dag_positions(graph, order_key=order_key)
+
+    key = order_key or (lambda node_id: node_id)
+    positions: dict[str, tuple[float, float]] = {}
+    next_leaf_x = 0.0
+    visited: set[str] = set()
+
+    def place(node_id: str, depth: int) -> float:
+        nonlocal next_leaf_x
+        visited.add(node_id)
+        children = sorted(graph.successors(node_id), key=key)
+        child_x = [place(child_id, depth + 1) for child_id in children]
+        if child_x:
+            x_position = sum(child_x) / len(child_x)
+        else:
+            x_position = next_leaf_x
+            next_leaf_x += 1.0
+        positions[node_id] = (x_position, -float(depth))
+        return x_position
+
+    place(root_id, 0)
+
+    # A valid dominator tree is rooted at the source. Keep this defensive path
+    # so a malformed presentation snapshot remains drawable rather than hiding
+    # orphaned nodes; the engine's validation remains responsible for truth.
+    orphaned = sorted(set(graph.nodes).difference(visited), key=key)
+    for index, node_id in enumerate(orphaned):
+        positions[node_id] = (next_leaf_x + index, -0.5)
+    return positions
+
+
+def _draw_asset_labels(
+    axes: Any,
+    positions: Mapping[str, tuple[float, float]],
+    labels: Mapping[str, str],
+    *,
+    font_size: float,
+) -> None:
+    """Place labels just above nodes instead of across their markers."""
+    for node_id in sorted(positions):
+        label = labels.get(node_id, node_id)
+        axes.annotate(
+            label,
+            positions[node_id],
+            xytext=(0, 10),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            color=COLORS["text"],
+            fontsize=font_size,
+            zorder=6,
+            bbox={
+                "boxstyle": "round,pad=1.2",
+                "facecolor": COLORS["panel"],
+                "edgecolor": "none",
+                "alpha": 0.88,
+            },
+        )
 
 class LatticeBASGUI(ctk.CTk):
-    """Fixed-size desktop window; all analysis operations are callback-driven."""
+    """Resizable desktop window; all analysis operations are callback-driven."""
 
     def __init__(self, *, actions: GUIActions) -> None:
         ctk.set_appearance_mode("dark")
@@ -280,9 +410,10 @@ class LatticeBASGUI(ctk.CTk):
         self.actions = actions
         self.title("LatticeBAS")
         self.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}")
-        self.resizable(False, False)
-        self.minsize(WINDOW_WIDTH, WINDOW_HEIGHT)
-        self.maxsize(WINDOW_WIDTH, WINDOW_HEIGHT)
+        # Keep the native Windows title bar and window-manager controls. The
+        # user can resize, maximize, and restore the application normally.
+        self.resizable(True, True)
+        self.minsize(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
         self.configure(fg_color=COLORS["window"])
 
         self._scenario_items: list[tuple[str, str, str, str, str, str]] = []
@@ -334,9 +465,12 @@ class LatticeBASGUI(ctk.CTk):
     def _build_workspace(self) -> None:
         workspace = ctk.CTkFrame(self, fg_color=COLORS["window"], corner_radius=0)
         workspace.grid(row=1, column=0, sticky="nsew", padx=14, pady=(12, 8))
-        workspace.grid_columnconfigure(0, minsize=300, weight=0)
-        workspace.grid_columnconfigure(1, minsize=1180, weight=1)
-        workspace.grid_columnconfigure(2, minsize=380, weight=0)
+        # Reserve compact sidebars and give the graph workspace the remaining
+        # width. These constraints fit the 1600 px default and the 1280 px
+        # minimum window without forcing the old 1860 px three-panel minimum.
+        workspace.grid_columnconfigure(0, minsize=250, weight=0)
+        workspace.grid_columnconfigure(1, minsize=620, weight=1)
+        workspace.grid_columnconfigure(2, minsize=310, weight=0)
         workspace.grid_rowconfigure(0, weight=1)
 
         self._build_left_panel(workspace)
@@ -353,12 +487,17 @@ class LatticeBASGUI(ctk.CTk):
         )
 
     def _build_left_panel(self, master: Any) -> None:
-        panel = ctk.CTkFrame(
-            master, width=300, fg_color=COLORS["panel"],
-            border_width=1, border_color=COLORS["border"], corner_radius=10,
+        panel = ctk.CTkScrollableFrame(
+            master,
+            width=250,
+            fg_color=COLORS["panel"],
+            border_width=1,
+            border_color=COLORS["border"],
+            corner_radius=10,
+            scrollbar_button_color=COLORS["border"],
+            scrollbar_button_hover_color=COLORS["blue"],
         )
         panel.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
-        panel.grid_propagate(False)
         panel.grid_columnconfigure(0, weight=1)
 
         self._section_label(panel, "Topology").grid(
@@ -368,7 +507,7 @@ class LatticeBASGUI(ctk.CTk):
             panel,
             text="No topology loaded",
             text_color=COLORS["muted"],
-            wraplength=260,
+            wraplength=215,
             justify="left",
             anchor="w",
         )
@@ -435,7 +574,7 @@ class LatticeBASGUI(ctk.CTk):
             panel,
             text="DAG-only model · deletion-only updates · synthetic assets",
             text_color=COLORS["muted"],
-            wraplength=260,
+            wraplength=215,
             justify="left",
             font=ctk.CTkFont(size=10),
         ).grid(row=18, column=0, padx=16, pady=(10, 10), sticky="sw")
@@ -528,7 +667,7 @@ class LatticeBASGUI(ctk.CTk):
 
     def _build_inspector_panel(self, master: Any) -> None:
         panel = ctk.CTkFrame(
-            master, width=380, fg_color=COLORS["panel"], border_width=1,
+            master, width=310, fg_color=COLORS["panel"], border_width=1,
             border_color=COLORS["border"], corner_radius=10,
         )
         panel.grid(row=0, column=2, sticky="nsew", padx=(10, 0))
@@ -544,9 +683,9 @@ class LatticeBASGUI(ctk.CTk):
             border_width=0,
             corner_radius=8,
             wrap="word",
-            font=ctk.CTkFont(family="Consolas", size=12),
+            font=ctk.CTkFont(family="Consolas", size=11),
         )
-        self._inspector_text.grid(row=1, column=0, padx=14, pady=(0, 14), sticky="nsew")
+        self._inspector_text.grid(row=1, column=0, padx=12, pady=(0, 12), sticky="nsew")
         panel.grid_rowconfigure(1, weight=1)
         self._inspector_text.insert(
             "1.0",
@@ -574,11 +713,13 @@ class LatticeBASGUI(ctk.CTk):
             row=0, column=0, padx=16, pady=(12, 4), sticky="w"
         )
         self._timeline_label = ctk.CTkLabel(
-            panel, text="Snapshot 0 / 0 — Baseline", text_color=COLORS["text"]
+            panel, text="No run loaded", text_color=COLORS["text"]
         )
         self._timeline_label.grid(row=1, column=0, padx=16, pady=(0, 4), sticky="w")
+        # CustomTkinter's slider normalizes against (to - from). Keep a valid
+        # range even when there is no run; disable it until there are snapshots.
         self._timeline_slider = ctk.CTkSlider(
-            panel, from_=0, to=0, number_of_steps=None,
+            panel, from_=0, to=1, number_of_steps=1, state="disabled",
             command=self._on_timeline_changed,
             fg_color=COLORS["raised"], progress_color=COLORS["lavender"],
             button_color=COLORS["lavender"], button_hover_color=COLORS["blue"],
@@ -586,16 +727,20 @@ class LatticeBASGUI(ctk.CTk):
         self._timeline_slider.grid(row=0, column=1, rowspan=2, padx=18, sticky="ew")
         button_frame = ctk.CTkFrame(panel, fg_color="transparent")
         button_frame.grid(row=0, column=2, rowspan=2, padx=14)
-        ctk.CTkButton(
+        self._previous_button = ctk.CTkButton(
             button_frame, text="Previous", width=90, height=30,
             fg_color=COLORS["raised"], hover_color=COLORS["border"],
             command=lambda: self.select_snapshot(self._snapshot_index - 1),
-        ).grid(row=0, column=0, padx=4)
-        ctk.CTkButton(
+            state="disabled",
+        )
+        self._previous_button.grid(row=0, column=0, padx=4)
+        self._next_button = ctk.CTkButton(
             button_frame, text="Next", width=90, height=30,
             fg_color=COLORS["raised"], hover_color=COLORS["border"],
             command=lambda: self.select_snapshot(self._snapshot_index + 1),
-        ).grid(row=0, column=1, padx=4)
+            state="disabled",
+        )
+        self._next_button.grid(row=0, column=1, padx=4)
         self._status_label = ctk.CTkLabel(
             panel,
             text="Ready",
@@ -667,33 +812,61 @@ class LatticeBASGUI(ctk.CTk):
         self._analysis_snapshots = tuple(raw_snapshots)
         self.set_snapshot_count(len(self._analysis_snapshots) or 1)
         if self._analysis_snapshots:
+            # A new run starts from a clean, fully fitted viewport. Subsequent
+            # timeline navigation preserves the user's view when the layout
+            # itself has not changed.
+            self._enterprise_canvas.fit_to_view()
+            self._dominator_canvas.fit_to_view()
             self.select_snapshot(len(self._analysis_snapshots) - 1)
         else:
             self._show_run_summary()
         self.set_status("Analysis result received.")
 
     def _show_run_summary(self) -> None:
-        """Render the run-level inspector when no asset is selected."""
+        """Render the run summary using the currently selected snapshot."""
         result = self._latest_result
-        if result is None:
+        state = self._active_view_state
+        if result is None or state is None:
             return
-        target_status = "REACHABLE" if result.get("target_reachable") else "UNREACHABLE"
-        chain = result.get("target_dominator_chain") or ()
+
+        snapshot = state["snapshot"]
+        source_id = state["source_asset_id"]
+        target_id = state["target_asset_id"]
+        target_reachable = target_id in snapshot.reachable_asset_ids
+        chain = _snapshot_target_chain(snapshot, target_id, source_id) or ()
         policy = result.get("policy")
         policy_name = getattr(policy, "policy_name", "—")
         policy_classes = getattr(policy, "blocked_transition_classes", ())
         report_paths = result.get("report_paths", "—")
+        witness_path = state.get("witness_path")
+        is_endpoint_snapshot = self._snapshot_index in {
+            0, max(0, len(self._analysis_snapshots) - 1)
+        }
+        if witness_path:
+            witness_text = "  >  ".join(witness_path)
+        elif not target_reachable:
+            witness_text = "No witness path (target is unreachable)"
+        elif is_endpoint_snapshot:
+            witness_text = "No witness path was returned for this endpoint snapshot"
+        else:
+            witness_text = "Not recorded for intermediate snapshots"
+
         text = (
             "RUN SUMMARY\n\n"
             f"Run ID: {result.get('run_id', '—')}\n"
             f"Scenario: {result.get('scenario_id', '—')}\n"
-            f"Target status: {target_status}\n"
+            f"Snapshot: {snapshot.snapshot_id} ({snapshot.snapshot_kind})\n"
+            f"Mutation index: {snapshot.mutation_index}\n"
+            f"Source: {source_id}\n"
+            f"Target: {target_id}\n"
+            f"Target status: {'REACHABLE' if target_reachable else 'UNREACHABLE'}\n"
+            f"Reachable assets: {len(snapshot.reachable_asset_ids)}\n"
             f"Policy: {policy_name}\n"
             f"Restricted transition classes: {len(policy_classes)}\n\n"
-            "TARGET DOMINATOR CHAIN\n\n"
+            "TARGET DOMINATOR CHAIN (CURRENT SNAPSHOT)\n\n"
             f"{'  >  '.join(chain) if chain else 'No reachable target chain'}\n\n"
             "WITNESS PATH (ILLUSTRATIVE)\n\n"
-            f"{'  >  '.join(result.get('witness_path') or ()) or 'No witness path'}\n\n"
+            f"{witness_text}\n\n"
             "REPORTS\n\n"
             f"{report_paths}\n\n"
             "SELECTED ASSET\n\n"
@@ -775,10 +948,14 @@ class LatticeBASGUI(ctk.CTk):
             graph.add_node(asset.asset_id)
         for edge in topology.transitions:
             graph.add_edge(edge.source, edge.destination, edge_id=edge.edge_id)
-        positions = nx.spring_layout(graph, seed=41, k=1.25, iterations=120)
+        asset_labels = {asset.asset_id: asset.label for asset in topology.assets}
+        positions = _layered_dag_positions(
+            graph,
+            order_key=lambda node_id: asset_labels.get(node_id, node_id).casefold(),
+        )
 
         canvas = self._enterprise_canvas
-        canvas.set_node_positions(positions)
+        positions_changed = canvas.set_node_positions(positions)
         axes = canvas.axes
         axes.clear()
         axes.set_facecolor(COLORS["panel"])
@@ -835,11 +1012,7 @@ class LatticeBASGUI(ctk.CTk):
                     graph, positions, nodelist=node_ids, node_color=color,
                     node_size=size, edgecolors=COLORS["border"], linewidths=1.1, ax=axes,
                 )
-        labels = {asset.asset_id: asset.label for asset in topology.assets}
-        nx.draw_networkx_labels(
-            graph, positions, labels=labels, font_size=7.3,
-            font_color=COLORS["text"], ax=axes,
-        )
+        _draw_asset_labels(axes, positions, asset_labels, font_size=7.3)
         axes.text(
             0.01, 0.01,
             "Sage: source  ·  Lavender: target  ·  Amber: target dominator  ·  Dashed: disabled",
@@ -847,7 +1020,7 @@ class LatticeBASGUI(ctk.CTk):
             ha="left", va="bottom",
         )
         axes.set_axis_off()
-        _set_canvas_bounds(canvas, positions)
+        _set_canvas_bounds(canvas, positions, force_fit=positions_changed)
         canvas.canvas.draw_idle()
 
     def render_dominator_tree(self, view_state: Mapping[str, Any]) -> None:
@@ -864,10 +1037,15 @@ class LatticeBASGUI(ctk.CTk):
         for child, parent in snapshot.immediate_dominators.items():
             if child in reachable and parent in reachable:
                 graph.add_edge(parent, child)
-        positions = nx.spring_layout(graph, seed=19, k=1.4, iterations=140)
+        labels_by_id = topology.assets_by_id
+        positions = _rooted_tree_positions(
+            graph,
+            source_id,
+            order_key=lambda node_id: labels_by_id[node_id].label.casefold(),
+        )
 
         canvas = self._dominator_canvas
-        canvas.set_node_positions(positions)
+        positions_changed = canvas.set_node_positions(positions)
         axes = canvas.axes
         axes.clear()
         axes.set_facecolor(COLORS["panel"])
@@ -904,17 +1082,17 @@ class LatticeBASGUI(ctk.CTk):
                     graph, positions, nodelist=node_ids, node_color=color,
                     node_size=size, edgecolors=COLORS["border"], linewidths=1.1, ax=axes,
                 )
-        labels_by_id = topology.assets_by_id
-        nx.draw_networkx_labels(
-            graph, positions,
-            labels={node: labels_by_id[node].label for node in reachable},
-            font_size=7.5, font_color=COLORS["text"], ax=axes,
+        _draw_asset_labels(
+            axes,
+            positions,
+            {node: labels_by_id[node].label for node in reachable},
+            font_size=7.5,
         )
         if not reachable:
             axes.text(0.5, 0.5, "No assets reachable from source", color=COLORS["muted"],
                       ha="center", va="center", transform=axes.transAxes)
         axes.set_axis_off()
-        _set_canvas_bounds(canvas, positions)
+        _set_canvas_bounds(canvas, positions, force_fit=positions_changed)
         canvas.canvas.draw_idle()
 
     def export_graph_images(
@@ -942,6 +1120,7 @@ class LatticeBASGUI(ctk.CTk):
         )
         for view_name, state_name, renderer, state, graph_canvas in render_jobs:
             renderer(state)
+            graph_canvas.fit_to_view()
             output = graph_dir / f"{run_id}_{view_name}_{state_name}.png"
             graph_canvas.figure.savefig(
                 output, dpi=140, bbox_inches="tight", facecolor=COLORS["panel"]
@@ -970,6 +1149,7 @@ class LatticeBASGUI(ctk.CTk):
         self._active_view_state = None
         self._latest_result = None
         self._selected_asset_id = None
+        self._tabs.set("Enterprise Graph")
         self._enterprise_canvas.set_node_positions({})
         self._dominator_canvas.set_node_positions({})
         self._inspector_text.configure(state="normal")
@@ -979,29 +1159,59 @@ class LatticeBASGUI(ctk.CTk):
         self.set_snapshot_count(1)
 
     def set_snapshot_count(self, count: int) -> None:
-        """Set timeline bounds; index zero is always the baseline state."""
+        """Configure a valid timeline range for the current run state."""
         self._snapshot_count = max(1, count)
         self._snapshot_index = 0
-        self._timeline_slider.configure(
-            from_=0,
-            to=self._snapshot_count - 1,
-            number_of_steps=(
-                None if self._snapshot_count <= 1 else self._snapshot_count - 1
-            ),
-        )
+        has_analysis = bool(self._analysis_snapshots)
+        can_navigate = has_analysis and self._snapshot_count > 1
+
+        if can_navigate:
+            self._timeline_slider.configure(
+                from_=0,
+                to=self._snapshot_count - 1,
+                number_of_steps=self._snapshot_count - 1,
+                state="normal",
+            )
+        else:
+            # Never configure a zero-width slider range. CustomTkinter's
+            # rendering math divides by (to - from); a disabled 0..1 range is
+            # the stable empty/single-snapshot representation.
+            self._timeline_slider.configure(
+                from_=0,
+                to=1,
+                number_of_steps=1,
+                state="disabled",
+            )
+
         self._timeline_slider.set(0)
-        self._timeline_label.configure(
-            text=f"Snapshot 0 / {self._snapshot_count - 1} — Baseline"
+        if has_analysis:
+            self._timeline_label.configure(
+                text=f"Snapshot 0 / {self._snapshot_count - 1} — Baseline"
+            )
+        else:
+            self._timeline_label.configure(text="No run loaded")
+
+        self._previous_button.configure(state="disabled")
+        self._next_button.configure(
+            state="normal" if can_navigate else "disabled"
         )
 
     def select_snapshot(self, index: int) -> None:
-        """Select a historical snapshot without mutating algorithm state."""
-        clamped = max(0, min(index, self._snapshot_count - 1))
+        """Select a historical snapshot without mutating simulation state."""
+        if not self._analysis_snapshots:
+            return
+        clamped = max(0, min(index, len(self._analysis_snapshots) - 1))
         self._snapshot_index = clamped
         self._timeline_slider.set(clamped)
         label = "Baseline" if clamped == 0 else f"Mutation {clamped}"
         self._timeline_label.configure(
             text=f"Snapshot {clamped} / {self._snapshot_count - 1} — {label}"
+        )
+        self._previous_button.configure(
+            state="normal" if clamped > 0 else "disabled"
+        )
+        self._next_button.configure(
+            state="normal" if clamped < self._snapshot_count - 1 else "disabled"
         )
         self._render_snapshot(clamped)
         self.set_status("Snapshot selected.")
