@@ -9,10 +9,10 @@ PolicyTree, DominatorEngine, and LinkCutTree-backed maintenance. It owns the
 simulation lifecycle and run-record export. The GUI owns presentation and PNG
 graph rendering; Validation.py owns tests only.
 
-The current source files are an implementation scaffold. Core policy and
-incremental-dominator functions intentionally raise NotImplementedError until
-their semantics are implemented and validated. The GUI remains launchable so
-that the visual shell and callback wiring can be developed independently.
+The v0.1.0 implementation provides a DAG-only decremental analysis pipeline:
+JSON topology validation, deterministic defensive policy selection, initial
+and forward-cone dominator maintenance using a Link-Cut Tree, mutation history,
+and CSV/JSON export. Validation.py contains an independent fixed-point oracle.
 """
 
 from __future__ import annotations
@@ -25,10 +25,11 @@ import shutil
 import tempfile
 import unittest
 import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any
 
 from DominatorEngine import DominatorEngine, DominatorSnapshot, DominatorUpdateResult
 from GraphModel import EdgeDeletion, RunGraph, Topology, load_topology
@@ -138,7 +139,6 @@ DETAILS_JSON_REQUIRED_KEYS: frozenset[str] = frozenset(
     }
 )
 
-
 @dataclass(frozen=True, slots=True)
 class RunReportBundle:
     """Normalized run data supplied to the CSV/JSON exporter."""
@@ -149,7 +149,6 @@ class RunReportBundle:
     dominators: Sequence[Mapping[str, Any]]
     details: Mapping[str, Any]
 
-
 @dataclass(frozen=True, slots=True)
 class ReportPaths:
     """Paths produced by one successful report export."""
@@ -159,16 +158,13 @@ class ReportPaths:
     dominators_csv: Path
     details_json: Path
 
-
 class ReportExportError(RuntimeError):
     """Raised when a run-report bundle is incomplete or cannot be written."""
-
 
 def create_run_id() -> str:
     """Create a collision-resistant, filesystem-safe run identifier."""
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     return f"{timestamp}_{uuid.uuid4().hex[:8]}"
-
 
 def _csv_safe_cell(value: Any) -> Any:
     """Normalize nullable/bool values and neutralize spreadsheet formulas.
@@ -185,7 +181,6 @@ def _csv_safe_cell(value: Any) -> Any:
     if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
         return "'" + value
     return value
-
 
 def _write_csv(path: Path, columns: Sequence[str], rows: Sequence[Mapping[str, Any]]) -> None:
     """Write one stable UTF-8 CSV table with CRLF record separators."""
@@ -212,7 +207,6 @@ def _write_csv(path: Path, columns: Sequence[str], rows: Sequence[Mapping[str, A
                 )
             writer.writerow({key: _csv_safe_cell(row[key]) for key in columns})
 
-
 def export_run_records(
     bundle: RunReportBundle,
     reports_root: Path = REPORTS_ROOT,
@@ -221,7 +215,7 @@ def export_run_records(
 
     Row grains:
         - summary CSV: exactly one record per run.
-        - mutations CSV: one record per explicit or algorithm-induced deletion.
+        - mutations CSV: one record per requested policy deletion.
         - dominators CSV: one record per reachable asset per saved snapshot.
         - details JSON: canonical full-fidelity run record.
 
@@ -311,6 +305,22 @@ def export_run_records(
 
     return paths
 
+def _chain_from_snapshot(snapshot: DominatorSnapshot, target_id: str) -> tuple[str, ...] | None:
+    """Build a source-to-target idom chain using immutable snapshot data."""
+    if target_id not in snapshot.reachable_asset_ids:
+        return None
+    chain = [target_id]
+    current = target_id
+    while current != snapshot.source_asset_id:
+        parent = snapshot.immediate_dominators.get(current)
+        if parent is None:
+            raise ReportExportError(f"Snapshot contains an incomplete idom chain at {current}.")
+        chain.append(parent)
+        current = parent
+        if len(chain) > len(snapshot.reachable_asset_ids):
+            raise ReportExportError("Snapshot contains a cycle in its idom mapping.")
+    chain.reverse()
+    return tuple(chain)
 
 class LatticeBASApplication:
     """Application controller and composition root for all runtime components."""
@@ -335,9 +345,7 @@ class LatticeBASApplication:
         try:
             self._load_bundled_inputs()
             self._refresh_gui_inputs()
-            self._gui.set_status("Bundled topology and scenario catalog loaded. Core algorithms pending.")
-        except NotImplementedError as exc:
-            self._gui.set_status(f"Scaffold: {exc}")
+            self._gui.set_status("Bundled topology and scenarios loaded. Ready for local analysis.")
         except Exception as exc:  # noqa: BLE001 - startup input boundary
             self._gui.set_status(f"Bundled input loading failed: {exc}")
         self._gui.mainloop()
@@ -486,7 +494,9 @@ class LatticeBASApplication:
         if self._gui is not None:
             self._gui.set_status(f"Loaded compatible topology: {self.topology.name}")
 
-    def run_analysis(self, request: GUIRunRequest) -> None:
+    def run_analysis(
+        self, request: GUIRunRequest, *, reports_root: Path | None = None
+    ) -> Mapping[str, Any]:
         """Run one full scenario through policy, graph, dominator, and export stages.
 
         This method is the only production orchestration path. Guided Demo
@@ -505,16 +515,25 @@ class LatticeBASApplication:
             target_criticality=TargetCriticality(request.target_criticality),
         )
         policy: ControlPolicy = evaluate_policy(policy_input)
+        effective_reports_root = reports_root or REPORTS_ROOT
         run_graph: RunGraph = RunGraph(self.topology)
+        baseline_witness_path = run_graph.find_witness_path(
+            request.source_asset_id, request.target_asset_id
+        )
         dominator_engine = DominatorEngine(
             run_graph, request.source_asset_id, request.target_asset_id
         )
         baseline: DominatorSnapshot = dominator_engine.build_initial()
 
         mutation_results: list[DominatorUpdateResult] = []
+        matched_policy_edge_ids: list[str] = []
+        matched_policy_classes: set[str] = set()
         for transition_class in policy.blocked_transition_classes:
             matched_edges = run_graph.active_edges_for_class(transition_class)
+            if matched_edges:
+                matched_policy_classes.add(transition_class)
             for edge in matched_edges:
+                matched_policy_edge_ids.append(edge.edge_id)
                 deletion: EdgeDeletion = run_graph.disable_transition(
                     edge.edge_id,
                     reason=f"Policy {policy.policy_id} disabled class {transition_class}",
@@ -533,14 +552,18 @@ class LatticeBASApplication:
                 "snapshot": snapshot,
                 "source_asset_id": request.source_asset_id,
                 "target_asset_id": request.target_asset_id,
-                "witness_path": witness_path if index == len(mutation_results) else None,
+                "witness_path": (
+                    baseline_witness_path if index == 0
+                    else witness_path if index == len(mutation_results)
+                    else None
+                ),
             }
             for index, snapshot in enumerate([baseline, *(item.snapshot for item in mutation_results)])
         )
         graph_png_paths: tuple[Path, ...] = ()
         if self._gui is not None:
             graph_png_paths = self._gui.export_graph_images(
-                run_id, view_snapshots[0], view_snapshots[-1], REPORTS_ROOT
+                run_id, view_snapshots[0], view_snapshots[-1], effective_reports_root
             )
         report_bundle = self._build_report_bundle(
             run_id=run_id,
@@ -550,23 +573,47 @@ class LatticeBASApplication:
             baseline=baseline,
             final_snapshot=final_snapshot,
             mutation_results=mutation_results,
+            dominator_engine=dominator_engine,
+            matched_policy_edge_ids=matched_policy_edge_ids,
+            unmatched_transition_classes=tuple(
+                item for item in policy.blocked_transition_classes
+                if item not in matched_policy_classes
+            ),
             target_chain=target_chain,
             witness_path=witness_path,
             graph_png_paths=graph_png_paths,
         )
-        report_paths = export_run_records(report_bundle)
+        report_paths = export_run_records(
+            report_bundle, reports_root=effective_reports_root
+        )
         if self._gui is not None:
             self._gui.display_analysis_result(
                 {
                     "run_id": report_bundle.run_id,
+                    "scenario_id": preset.scenario_id,
                     "target_reachable": target_chain is not None,
                     "target_dominator_chain": target_chain,
                     "witness_path": witness_path,
+                    "policy": policy,
                     "report_paths": report_paths,
                     "snapshot": final_snapshot,
                     "view_snapshots": view_snapshots,
                 }
             )
+        return {
+            "run_id": run_id,
+            "scenario_id": preset.scenario_id,
+            "baseline": baseline,
+            "final_snapshot": final_snapshot,
+            "mutation_results": tuple(mutation_results),
+            "target_reachable": target_chain is not None,
+            "target_dominator_chain": target_chain,
+            "witness_path": witness_path,
+            "policy": policy,
+            "view_snapshots": view_snapshots,
+            "report_paths": report_paths,
+            "report_bundle": report_bundle,
+        }
 
     def _build_report_bundle(
         self,
@@ -578,12 +625,231 @@ class LatticeBASApplication:
         baseline: DominatorSnapshot,
         final_snapshot: DominatorSnapshot,
         mutation_results: Sequence[DominatorUpdateResult],
+        dominator_engine: DominatorEngine,
+        matched_policy_edge_ids: Sequence[str],
+        unmatched_transition_classes: Sequence[str],
         target_chain: tuple[str, ...] | None,
         witness_path: tuple[str, ...] | None,
         graph_png_paths: Sequence[Path],
     ) -> RunReportBundle:
-        """Translate immutable engine results into the frozen report contract."""
-        raise NotImplementedError("Run summary and snapshot serialization are pending.")
+        """Translate engine state into the frozen CSV v1 and details JSON schemas."""
+        if self.topology is None:
+            raise RuntimeError("Topology is unavailable while assembling the run report.")
+        created_at = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+        snapshots = [baseline, *(item.snapshot for item in mutation_results)]
+        intermediate = tuple(target_chain[1:-1]) if target_chain and len(target_chain) > 2 else ()
+        operation_counts = dominator_engine.lct_operation_counts
+        total_update_ns = sum(item.metrics.update_duration_ns for item in mutation_results)
+        changed_total = sum(
+            item.metrics.changed_immediate_dominator_count for item in mutation_results
+        )
+        disconnected_final = baseline.reachable_asset_ids.difference(
+            final_snapshot.reachable_asset_ids
+        )
+
+        def snapshot_record(snapshot: DominatorSnapshot) -> dict[str, Any]:
+            return {
+                "snapshot_id": snapshot.snapshot_id,
+                "snapshot_kind": snapshot.snapshot_kind,
+                "mutation_index": snapshot.mutation_index,
+                "source_asset_id": snapshot.source_asset_id,
+                "reachable_asset_ids": sorted(snapshot.reachable_asset_ids),
+                "immediate_dominators": dict(sorted(snapshot.immediate_dominators.items())),
+                "dominator_depths": dict(sorted(snapshot.dominator_depths.items())),
+                "active_transition_ids": sorted(snapshot.active_transition_ids),
+            }
+
+        mutation_details: list[dict[str, Any]] = []
+        mutation_rows: list[dict[str, Any]] = []
+        for item in mutation_results:
+            deletion = item.deletion
+            metrics = item.metrics
+            target_before = (
+                "unknown" if item.target_reachable_before is None
+                else "reachable" if item.target_reachable_before else "unreachable"
+            )
+            target_after = (
+                "unknown" if item.target_reachable_after is None
+                else "reachable" if item.target_reachable_after else "unreachable"
+            )
+            detail = {
+                "mutation_id": deletion.mutation_id,
+                "mutation_index": deletion.sequence_index,
+                "edge_id": deletion.transition.edge_id,
+                "source_asset_id": deletion.transition.source,
+                "destination_asset_id": deletion.transition.destination,
+                "transition_class": deletion.transition.transition_class,
+                "deletion_origin": deletion.origin,
+                "caused_by_mutation_id": deletion.caused_by_mutation_id,
+                "deletion_reason": deletion.reason,
+                "mutation_status": item.mutation_status,
+                "target_status_before": target_before,
+                "target_status_after": target_after,
+                "reachable_count_before": item.reachable_count_before,
+                "reachable_count_after": item.reachable_count_after,
+                "disconnected_asset_ids": list(item.disconnected_asset_ids),
+                "affected_candidate_count": metrics.affected_candidate_count,
+                "changed_immediate_dominator_asset_ids": list(item.changed_immediate_dominators),
+                "boundary_transition_ids": list(item.boundary_transition_ids),
+                "lct_link_count": metrics.link_count,
+                "lct_cut_count": metrics.cut_count,
+                "lct_lca_count": metrics.lca_count,
+                "update_duration_ns": metrics.update_duration_ns,
+                "snapshot_id": item.snapshot.snapshot_id,
+            }
+            mutation_details.append(detail)
+            mutation_rows.append({
+                "schema_version": CSV_SCHEMA_VERSION,
+                "run_id": run_id,
+                "mutation_index": deletion.sequence_index,
+                "mutation_id": deletion.mutation_id,
+                "edge_id": deletion.transition.edge_id,
+                "source_asset_id": deletion.transition.source,
+                "destination_asset_id": deletion.transition.destination,
+                "transition_class": deletion.transition.transition_class,
+                "deletion_origin": deletion.origin,
+                "deletion_reason": deletion.reason,
+                "mutation_status": item.mutation_status,
+                "target_status_before": target_before,
+                "target_status_after": target_after,
+                "reachable_count_before": item.reachable_count_before,
+                "reachable_count_after": item.reachable_count_after,
+                "disconnected_asset_count": len(item.disconnected_asset_ids),
+                "affected_candidate_count": metrics.affected_candidate_count,
+                "changed_immediate_dominator_count": metrics.changed_immediate_dominator_count,
+                "boundary_transition_count": metrics.boundary_transition_count,
+                "lct_link_count": metrics.link_count,
+                "lct_cut_count": metrics.cut_count,
+                "lct_lca_count": metrics.lca_count,
+                "update_duration_ns": metrics.update_duration_ns,
+            })
+
+        dominator_rows: list[dict[str, Any]] = []
+        for snapshot in snapshots:
+            chain = _chain_from_snapshot(snapshot, request.target_asset_id)
+            chain_set = set(chain or ())
+            middle = set(chain[1:-1]) if chain and len(chain) > 2 else set()
+            for asset_id in sorted(snapshot.reachable_asset_ids):
+                dominator_rows.append({
+                    "schema_version": CSV_SCHEMA_VERSION,
+                    "run_id": run_id,
+                    "snapshot_id": snapshot.snapshot_id,
+                    "snapshot_kind": snapshot.snapshot_kind,
+                    "mutation_index": snapshot.mutation_index,
+                    "asset_id": asset_id,
+                    "immediate_dominator_asset_id": snapshot.immediate_dominators.get(asset_id),
+                    "dominator_depth": snapshot.dominator_depths[asset_id],
+                    "is_source": asset_id == snapshot.source_asset_id,
+                    "is_target": asset_id == request.target_asset_id,
+                    "is_on_target_dominator_chain": asset_id in chain_set,
+                    "is_intermediate_chokepoint": asset_id in middle,
+                })
+
+        target_status = "reachable" if target_chain is not None else "unreachable"
+        metrics_record = {
+            "baseline_reachable_count": len(baseline.reachable_asset_ids),
+            "final_reachable_count": len(final_snapshot.reachable_asset_ids),
+            "disconnected_asset_count": len(disconnected_final),
+            "baseline_dominator_count": len(baseline.immediate_dominators),
+            "final_dominator_count": len(final_snapshot.immediate_dominators),
+            "final_intermediate_chokepoint_count": len(intermediate),
+            "requested_deletion_count": len(matched_policy_edge_ids),
+            "applied_deletion_count": sum(item.mutation_status == "applied" for item in mutation_results),
+            "changed_immediate_dominator_count": changed_total,
+            "initial_build_duration_ns": dominator_engine.build_duration_ns,
+            "total_update_duration_ns": total_update_ns,
+            "lct_link_count": int(operation_counts.get("link", 0)),
+            "lct_cut_count": int(operation_counts.get("cut", 0)),
+            "lct_lca_count": int(operation_counts.get("lca", 0)),
+        }
+        summary = {
+            "schema_version": CSV_SCHEMA_VERSION,
+            "run_id": run_id,
+            "created_at_utc": created_at,
+            "application_version": APP_VERSION,
+            "topology_id": self.topology.topology_id,
+            "topology_name": self.topology.name,
+            "scenario_id": preset.scenario_id,
+            "scenario_family_id": preset.family_id,
+            "entry_category": preset.entry_category.value,
+            "defense_posture": request.defense_posture,
+            "target_criticality": request.target_criticality,
+            "source_asset_id": request.source_asset_id,
+            "target_asset_id": request.target_asset_id,
+            "policy_id": policy.policy_id,
+            "policy_name": policy.policy_name,
+            "run_status": "completed",
+            "target_status": target_status,
+            "baseline_reachable_count": metrics_record["baseline_reachable_count"],
+            "final_reachable_count": metrics_record["final_reachable_count"],
+            "disconnected_asset_count": metrics_record["disconnected_asset_count"],
+            "baseline_dominator_count": metrics_record["baseline_dominator_count"],
+            "final_dominator_count": metrics_record["final_dominator_count"],
+            "final_intermediate_chokepoint_count": metrics_record["final_intermediate_chokepoint_count"],
+            "requested_deletion_count": metrics_record["requested_deletion_count"],
+            "applied_deletion_count": metrics_record["applied_deletion_count"],
+            "changed_immediate_dominator_count": metrics_record["changed_immediate_dominator_count"],
+            "initial_build_duration_ns": metrics_record["initial_build_duration_ns"],
+            "total_update_duration_ns": metrics_record["total_update_duration_ns"],
+            "lct_link_count": metrics_record["lct_link_count"],
+            "lct_cut_count": metrics_record["lct_cut_count"],
+            "lct_lca_count": metrics_record["lct_lca_count"],
+        }
+        details = {
+            "schema_version": 1,
+            "run_id": run_id,
+            "created_at_utc": created_at,
+            "application_version": APP_VERSION,
+            "topology": {
+                "topology_id": self.topology.topology_id,
+                "name": self.topology.name,
+                "asset_count": len(self.topology.assets),
+                "transition_count": len(self.topology.transitions),
+            },
+            "scenario": {
+                "scenario_id": preset.scenario_id,
+                "family_id": preset.family_id,
+                "entry_category": preset.entry_category.value,
+                "defense_posture": request.defense_posture,
+                "target_criticality": request.target_criticality,
+                "source_asset_id": request.source_asset_id,
+                "target_asset_id": request.target_asset_id,
+            },
+            "policy": {
+                "policy_id": policy.policy_id,
+                "policy_name": policy.policy_name,
+                "blocked_transition_classes": list(policy.blocked_transition_classes),
+                "decision_trace": list(policy.decision_trace),
+                "matched_edge_ids": sorted(matched_policy_edge_ids),
+                "unmatched_transition_classes": list(unmatched_transition_classes),
+            },
+            "run_status": "completed",
+            "baseline": snapshot_record(baseline),
+            "mutations": mutation_details,
+            "snapshots": [snapshot_record(snapshot) for snapshot in snapshots],
+            "analysis": {
+                "target_status": target_status,
+                "target_dominator_chain": list(target_chain) if target_chain is not None else None,
+                "intermediate_chokepoints": list(intermediate),
+                "witness_path": list(witness_path) if witness_path is not None else None,
+            },
+            "metrics": metrics_record,
+            "artifacts": {
+                "summary_csv": f"{run_id}_summary.csv",
+                "mutations_csv": f"{run_id}_mutations.csv",
+                "dominators_csv": f"{run_id}_dominators.csv",
+                "details_json": f"{run_id}_details.json",
+                "graph_pngs": [path.name for path in graph_png_paths],
+            },
+            "diagnostics": [],
+        }
+        return RunReportBundle(
+            run_id=run_id,
+            summary=summary,
+            mutations=mutation_rows,
+            dominators=dominator_rows,
+            details=details,
+        )
 
     def run_guided_demo(self) -> None:
         """Run the first bundled preset through the ordinary application pipeline."""
@@ -623,22 +889,15 @@ class LatticeBASApplication:
             self._gui.clear_analysis_result()
             self._gui.set_status("Run state reset. Topology and scenario catalog retained.")
 
-
 def main() -> int:
     """Start LatticeBAS as a desktop application."""
     application = LatticeBASApplication()
     try:
         application.start()
-    except NotImplementedError as exc:
-        # The scaffold should still fail clearly if startup reaches an
-        # intentionally unimplemented input/algorithm stage.
-        print(f"LatticeBAS scaffold: {exc}")
-        return 2
     except Exception as exc:  # noqa: BLE001 - top-level UI startup boundary
         print(f"LatticeBAS startup error: {exc}")
         return 1
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
