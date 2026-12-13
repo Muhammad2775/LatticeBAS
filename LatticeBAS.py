@@ -161,6 +161,20 @@ class ReportPaths:
 class ReportExportError(RuntimeError):
     """Raised when a run-report bundle is incomplete or cannot be written."""
 
+
+def _count_applied_deletions(
+    mutation_results: Sequence[DominatorUpdateResult],
+) -> int:
+    """Count transitions removed from the active graph during this run.
+
+    ``mutation_status`` describes the effect on source-rooted dominator
+    analysis. A result marked ``no_reachable_effect`` can still correspond to
+    a real graph mutation, so the report metric must use the deletion event's
+    ``was_enabled`` flag instead.
+    """
+    return sum(1 for item in mutation_results if item.deletion.was_enabled)
+
+
 def create_run_id() -> str:
     """Create a collision-resistant, filesystem-safe run identifier."""
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -490,6 +504,11 @@ class LatticeBASApplication:
             self.topology = previous_topology
             raise
         self.scenarios = candidate_scenarios
+        if self._gui is not None:
+            # A completed run is tied to the topology snapshot from which it
+            # was produced. Clear that view only after the replacement topology
+            # and its scenario references have both validated successfully.
+            self._gui.clear_analysis_result()
         self._refresh_gui_inputs()
         if self._gui is not None:
             self._gui.set_status(f"Loaded compatible topology: {self.topology.name}")
@@ -754,7 +773,10 @@ class LatticeBASApplication:
             "final_dominator_count": len(final_snapshot.immediate_dominators),
             "final_intermediate_chokepoint_count": len(intermediate),
             "requested_deletion_count": len(matched_policy_edge_ids),
-            "applied_deletion_count": sum(item.mutation_status == "applied" for item in mutation_results),
+            # Count graph-edge state changes, not whether the deleted edge
+            # caused a reachable-region dominator recomputation. A deletion
+            # with status "no_reachable_effect" still removed an active edge.
+            "applied_deletion_count": _count_applied_deletions(mutation_results),
             "changed_immediate_dominator_count": changed_total,
             "initial_build_duration_ns": dominator_engine.build_duration_ns,
             "total_update_duration_ns": total_update_ns,
