@@ -1,5 +1,4 @@
 """Graph data model and topology-loading boundary for LatticeBAS v0.1.0.
-
 This module owns the immutable enterprise topology, its run-local active-edge
 state, JSON parsing, schema-level checks, directed-acyclic-graph validation,
 and deterministic topological ordering. It deliberately contains no GUI,
@@ -26,14 +25,13 @@ import heapq
 import json
 import re
 from collections import defaultdict, deque
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
 
 
 class GraphModelError(ValueError):
     """Raised when a topology or run-local graph operation is invalid."""
-
 
 @dataclass(frozen=True, slots=True)
 class AssetRecord:
@@ -47,7 +45,6 @@ class AssetRecord:
     is_decoy: bool = False
     description: str = ""
 
-
 @dataclass(frozen=True, slots=True)
 class TransitionRecord:
     """Immutable directed access-transition metadata."""
@@ -58,7 +55,6 @@ class TransitionRecord:
     transition_class: str
     enabled: bool
     description: str = ""
-
 
 @dataclass(frozen=True, slots=True)
 class Topology:
@@ -81,10 +77,9 @@ class Topology:
         """Return an ID-indexed transition mapping."""
         return {edge.edge_id: edge for edge in self.transitions}
 
-
 @dataclass(frozen=True, slots=True)
 class EdgeDeletion:
-    """Auditable explicit or algorithm-induced transition deletion event."""
+    """Auditable policy deletion event; origin supports future extensions."""
 
     sequence_index: int
     transition: TransitionRecord
@@ -103,11 +98,9 @@ class EdgeDeletion:
         """Whether this operation changed the active-edge set."""
         return self.was_enabled
 
-
 @dataclass(slots=True)
 class RunGraph:
     """Mutable, run-local active-edge view over an immutable Topology."""
-
     topology: Topology
     _active_edge_ids: set[str] = field(init=False, repr=False)
     _edge_by_id: dict[str, TransitionRecord] = field(init=False, repr=False)
@@ -203,9 +196,9 @@ class RunGraph:
         caused_by_mutation_id: str | None = None,
     ) -> EdgeDeletion:
         """Disable one transition and return an auditable deletion event.
-
-        ``origin`` is ``policy`` for a policy-selected transition or ``induced``
-        for a boundary transition invalidated by the decremental algorithm.
+        ``origin`` is ``policy`` for v0.1.0 policy-selected transitions. The
+        ``induced`` value remains reserved for a possible future update method;
+        the v0.1.0 dominator engine does not synthesize additional deletions.
         Repeated deletion is an explicit no-op. The graph is mutated before the
         event is passed to DominatorEngine.
         """
@@ -231,7 +224,6 @@ class RunGraph:
 
     def find_witness_path(self, source: str, target: str) -> tuple[str, ...] | None:
         """Return one deterministic BFS witness path, or ``None`` if unreachable.
-
         This helper is for visualization only. It does not rank routes, compute
         a shortest-risk path, or predict an adversary's route choice.
         """
@@ -262,7 +254,6 @@ class RunGraph:
                 queue.append(successor)
         return None
 
-
 _ASSET_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 _EDGE_ID_RE = re.compile(r"^[A-Z][A-Z0-9_-]{1,31}$")
 _CLASS_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
@@ -282,12 +273,10 @@ _TRANSITION_KEYS = {
     "edge_id", "source", "destination", "transition_class", "enabled", "description"
 }
 
-
 def _require_mapping(value: object, context: str) -> dict[str, object]:
     if not isinstance(value, dict):
         raise GraphModelError(f"{context} must be a JSON object.")
     return value
-
 
 def _require_string(
     record: dict[str, object],
@@ -304,7 +293,6 @@ def _require_string(
             f"{context}.{field_name} must contain at most {max_length} characters."
         )
     return value
-
 
 def load_topology(path: Path) -> Topology:
     """Load, validate, and freeze a user-selected topology JSON file.
@@ -442,7 +430,6 @@ def load_topology(path: Path) -> Topology:
         topological_order=order,
     )
 
-
 def topological_order(
     asset_ids: Iterable[str], transitions: Iterable[TransitionRecord]
 ) -> tuple[str, ...]:
@@ -479,7 +466,6 @@ def topological_order(
         cyclic = sorted(node_id for node_id, degree in indegree.items() if degree > 0)
         raise GraphModelError(f"Topology contains a directed cycle involving: {cyclic}")
     return tuple(ordered)
-
 
 def create_run_graph(topology: Topology) -> RunGraph:
     """Create an isolated active-edge state for one simulation run."""
