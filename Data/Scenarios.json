@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "topology_id": "latticebas-synthetic-enterprise-v1",
+  "scenarios": [
+    {
+      "scenario_id": "S01_VENDOR_TRUST",
+      "family_id": "F01_THIRD_PARTY",
+      "name": "Third-Party and SaaS Trust Exposure",
+      "entry_category": "third_party",
+      "default_source_asset_id": "vendor_endpoint",
+      "default_target_asset_id": "customer_data_store",
+      "default_defense_posture": "standard",
+      "default_target_criticality": "critical",
+      "incident_references": [
+        "I-1",
+        "I-2",
+        "I-3",
+        "I-4"
+      ],
+      "description": "Models a synthetic vendor integration foothold and its potential access to customer data through cross-account and secrets-management trust."
+    },
+    {
+      "scenario_id": "S02_PAYMENT_SERVICE",
+      "family_id": "F02_PAYMENT_SERVICE",
+      "name": "Exposed Payment Service and Automated Attack Pressure",
+      "entry_category": "payment_service",
+      "default_source_asset_id": "exposed_payment_service",
+      "default_target_asset_id": "payment_card_data_store",
+      "default_defense_posture": "standard",
+      "default_target_criticality": "critical",
+      "incident_references": [
+        "II-1",
+        "II-2"
+      ],
+      "description": "Models an exposed payment-service foothold and the access boundaries around payment orchestration, secrets, and payment data."
+    },
+    {
+      "scenario_id": "S03_TENANT_ISOLATION",
+      "family_id": "F03_TENANT_ISOLATION",
+      "name": "Multi-Tenant Workload Isolation",
+      "entry_category": "tenant_workload",
+      "default_source_asset_id": "tenant_workload",
+      "default_target_asset_id": "customer_data_store",
+      "default_defense_posture": "hardened",
+      "default_target_criticality": "critical",
+      "incident_references": [
+        "III-1",
+        "III-2"
+      ],
+      "description": "Models tenant workload access to shared storage and management boundaries; it does not reproduce a specific container implementation."
+    },
+    {
+      "scenario_id": "S04A_SOLARWINDS_BUILD",
+      "family_id": "F04_PRIVILEGED_INFRASTRUCTURE",
+      "name": "Build and Management Supply-Chain Trust",
+      "entry_category": "build_management",
+      "default_source_asset_id": "build_agent",
+      "default_target_asset_id": "backup_control_server",
+      "default_defense_posture": "hardened",
+      "default_target_criticality": "critical",
+      "incident_references": [
+        "IV-1",
+        "IV-2"
+      ],
+      "description": "Models synthetic build-artifact and management trust paths toward identity and backup-control infrastructure."
+    },
+    {
+      "scenario_id": "S04B_COLONIAL_LEGACY_VPN",
+      "family_id": "F04_PRIVILEGED_INFRASTRUCTURE",
+      "name": "Legacy Remote-Access Segmentation",
+      "entry_category": "legacy_remote_access",
+      "default_source_asset_id": "legacy_vpn_gateway",
+      "default_target_asset_id": "backup_control_server",
+      "default_defense_posture": "weak",
+      "default_target_criticality": "critical",
+      "incident_references": [
+        "V-1",
+        "V-2",
+        "V-3"
+      ],
+      "description": "Models a synthetic legacy VPN foothold and segmentation toward internal management and backup infrastructure. It does not imply Colonial Pipeline OT compromise."
+    }
+  ]
+}
