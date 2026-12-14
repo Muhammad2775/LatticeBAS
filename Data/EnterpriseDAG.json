@@ -1,0 +1,504 @@
+{
+  "schema_version": 1,
+  "topology_id": "latticebas-synthetic-enterprise-v1",
+  "name": "LatticeBAS Synthetic Enterprise Access Model",
+  "description": "Fictional 22-asset directed acyclic access-transition model. All names and relationships are synthetic.",
+  "assets": [
+    {
+      "asset_id": "vendor_endpoint",
+      "label": "Third-Party Vendor Endpoint",
+      "asset_type": "vendor_endpoint",
+      "network_zone": "third_party",
+      "criticality": "medium",
+      "is_decoy": false,
+      "description": "Synthetic external vendor foothold."
+    },
+    {
+      "asset_id": "exposed_payment_service",
+      "label": "Exposed Payment Service",
+      "asset_type": "payment_service",
+      "network_zone": "dmz",
+      "criticality": "critical",
+      "is_decoy": false,
+      "description": "Synthetic exposed payment-service entry."
+    },
+    {
+      "asset_id": "tenant_workload",
+      "label": "Tenant Workload",
+      "asset_type": "tenant_workload",
+      "network_zone": "tenant",
+      "criticality": "high",
+      "is_decoy": false,
+      "description": "Synthetic tenant workload entry."
+    },
+    {
+      "asset_id": "build_agent",
+      "label": "Build Agent",
+      "asset_type": "build_agent",
+      "network_zone": "engineering",
+      "criticality": "high",
+      "is_decoy": false,
+      "description": "Synthetic software build-system entry."
+    },
+    {
+      "asset_id": "legacy_vpn_gateway",
+      "label": "Legacy VPN Gateway",
+      "asset_type": "vpn_gateway",
+      "network_zone": "remote_access",
+      "criticality": "high",
+      "is_decoy": false,
+      "description": "Synthetic legacy remote-access entry."
+    },
+    {
+      "asset_id": "vendor_integration_gateway",
+      "label": "Vendor Integration Gateway",
+      "asset_type": "integration_gateway",
+      "network_zone": "third_party",
+      "criticality": "high",
+      "is_decoy": false,
+      "description": "Synthetic third-party integration boundary."
+    },
+    {
+      "asset_id": "payment_api_gateway",
+      "label": "Payment API Gateway",
+      "asset_type": "api_gateway",
+      "network_zone": "dmz",
+      "criticality": "critical",
+      "is_decoy": false,
+      "description": "Synthetic payment API boundary."
+    },
+    {
+      "asset_id": "tenant_host",
+      "label": "Tenant Compute Host",
+      "asset_type": "container_host",
+      "network_zone": "tenant",
+      "criticality": "high",
+      "is_decoy": false,
+      "description": "Synthetic multi-tenant compute host."
+    },
+    {
+      "asset_id": "source_control_service",
+      "label": "Source Control Service",
+      "asset_type": "source_control",
+      "network_zone": "engineering",
+      "criticality": "high",
+      "is_decoy": false,
+      "description": "Synthetic source-control service."
+    },
+    {
+      "asset_id": "corporate_access_gateway",
+      "label": "Corporate Access Gateway",
+      "asset_type": "access_gateway",
+      "network_zone": "corporate",
+      "criticality": "high",
+      "is_decoy": false,
+      "description": "Synthetic internal access gateway."
+    },
+    {
+      "asset_id": "application_service",
+      "label": "Internal Application Service",
+      "asset_type": "application_service",
+      "network_zone": "corporate",
+      "criticality": "high",
+      "is_decoy": false,
+      "description": "Synthetic application tier."
+    },
+    {
+      "asset_id": "payment_orchestrator",
+      "label": "Payment Orchestrator",
+      "asset_type": "payment_orchestrator",
+      "network_zone": "restricted",
+      "criticality": "critical",
+      "is_decoy": false,
+      "description": "Synthetic payment orchestration component."
+    },
+    {
+      "asset_id": "shared_storage_pool",
+      "label": "Shared Storage Pool",
+      "asset_type": "shared_storage",
+      "network_zone": "tenant",
+      "criticality": "high",
+      "is_decoy": false,
+      "description": "Synthetic shared-storage boundary."
+    },
+    {
+      "asset_id": "artifact_repository",
+      "label": "Build Artifact Repository",
+      "asset_type": "artifact_repository",
+      "network_zone": "engineering",
+      "criticality": "high",
+      "is_decoy": false,
+      "description": "Synthetic build artifact repository."
+    },
+    {
+      "asset_id": "admin_jump_host",
+      "label": "Administrative Jump Host",
+      "asset_type": "jump_host",
+      "network_zone": "management",
+      "criticality": "critical",
+      "is_decoy": false,
+      "description": "Synthetic privileged administration boundary."
+    },
+    {
+      "asset_id": "management_server",
+      "label": "Management and Monitoring Server",
+      "asset_type": "management_server",
+      "network_zone": "management",
+      "criticality": "critical",
+      "is_decoy": false,
+      "description": "Synthetic infrastructure management server."
+    },
+    {
+      "asset_id": "secrets_broker",
+      "label": "Secrets Broker",
+      "asset_type": "secrets_store",
+      "network_zone": "restricted",
+      "criticality": "critical",
+      "is_decoy": false,
+      "description": "Synthetic secrets-management service."
+    },
+    {
+      "asset_id": "identity_provider",
+      "label": "Identity Provider",
+      "asset_type": "identity_provider",
+      "network_zone": "restricted",
+      "criticality": "critical",
+      "is_decoy": false,
+      "description": "Synthetic identity and authentication infrastructure."
+    },
+    {
+      "asset_id": "customer_data_store",
+      "label": "Customer Data Store",
+      "asset_type": "database",
+      "network_zone": "restricted",
+      "criticality": "critical",
+      "is_decoy": false,
+      "description": "Synthetic customer-data repository."
+    },
+    {
+      "asset_id": "payment_card_data_store",
+      "label": "Payment Card Data Store",
+      "asset_type": "database",
+      "network_zone": "restricted",
+      "criticality": "critical",
+      "is_decoy": false,
+      "description": "Synthetic payment-data repository."
+    },
+    {
+      "asset_id": "backup_control_server",
+      "label": "Backup Control Server",
+      "asset_type": "backup_server",
+      "network_zone": "management",
+      "criticality": "critical",
+      "is_decoy": false,
+      "description": "Synthetic backup-control infrastructure."
+    },
+    {
+      "asset_id": "decoy_integration_host",
+      "label": "Decoy Integration Host",
+      "asset_type": "decoy_host",
+      "network_zone": "deception",
+      "criticality": "low",
+      "is_decoy": true,
+      "description": "Synthetic decoy asset used for visualization and policy tests."
+    }
+  ],
+  "transitions": [
+    {
+      "edge_id": "E001",
+      "source": "vendor_endpoint",
+      "destination": "vendor_integration_gateway",
+      "transition_class": "vendor_dormant_trust",
+      "enabled": true,
+      "description": "Synthetic assumption: the vendor endpoint has a configured integration identity that can initiate an authenticated session to the vendor integration gateway."
+    },
+    {
+      "edge_id": "E002",
+      "source": "exposed_payment_service",
+      "destination": "payment_api_gateway",
+      "transition_class": "payment_api_access",
+      "enabled": true,
+      "description": "Synthetic assumption: the exposed payment service is permitted to invoke the internal payment API gateway through an application identity."
+    },
+    {
+      "edge_id": "E003",
+      "source": "tenant_workload",
+      "destination": "tenant_host",
+      "transition_class": "tenant_host_access",
+      "enabled": true,
+      "description": "Synthetic assumption: the tenant workload can invoke services on its assigned compute host under a tenant-scoped identity."
+    },
+    {
+      "edge_id": "E004",
+      "source": "build_agent",
+      "destination": "source_control_service",
+      "transition_class": "build_source_access",
+      "enabled": true,
+      "description": "Synthetic assumption: the build agent can read the configured source-control project using a scoped build identity."
+    },
+    {
+      "edge_id": "E005",
+      "source": "build_agent",
+      "destination": "artifact_repository",
+      "transition_class": "build_artifact_publish",
+      "enabled": true,
+      "description": "Synthetic assumption: the build agent holds a publish identity that can write build outputs to the artifact repository."
+    },
+    {
+      "edge_id": "E006",
+      "source": "legacy_vpn_gateway",
+      "destination": "corporate_access_gateway",
+      "transition_class": "legacy_vpn_internal_access",
+      "enabled": true,
+      "description": "Synthetic assumption: the legacy VPN profile grants a session into the modeled corporate access gateway after authentication."
+    },
+    {
+      "edge_id": "E007",
+      "source": "legacy_vpn_gateway",
+      "destination": "admin_jump_host",
+      "transition_class": "legacy_vpn_admin_access",
+      "enabled": true,
+      "description": "Synthetic assumption: the legacy VPN profile also retains a separately configured route to the administrative jump host."
+    },
+    {
+      "edge_id": "E008",
+      "source": "vendor_integration_gateway",
+      "destination": "secrets_broker",
+      "transition_class": "vendor_secrets_access",
+      "enabled": true,
+      "description": "Synthetic assumption: the vendor integration role can request selected secrets from the secrets broker; scope is deliberately modeled as over-privileged."
+    },
+    {
+      "edge_id": "E009",
+      "source": "vendor_integration_gateway",
+      "destination": "identity_provider",
+      "transition_class": "vendor_cross_account_role",
+      "enabled": true,
+      "description": "Synthetic assumption: the vendor integration role can assume a customer-created cross-account identity role at the identity provider."
+    },
+    {
+      "edge_id": "E010",
+      "source": "vendor_integration_gateway",
+      "destination": "decoy_integration_host",
+      "transition_class": "vendor_decoy_route",
+      "enabled": true,
+      "description": "Synthetic decoy transition: the vendor gateway can reach a decoy host so the GUI can distinguish deception assets from production assets."
+    },
+    {
+      "edge_id": "E011",
+      "source": "payment_api_gateway",
+      "destination": "application_service",
+      "transition_class": "payment_api_to_application",
+      "enabled": true,
+      "description": "Synthetic assumption: the payment API gateway can invoke the internal application tier using a service identity."
+    },
+    {
+      "edge_id": "E012",
+      "source": "payment_api_gateway",
+      "destination": "payment_orchestrator",
+      "transition_class": "payment_api_to_orchestrator",
+      "enabled": true,
+      "description": "Synthetic assumption: the payment API gateway can invoke the payment orchestrator through a separate service identity."
+    },
+    {
+      "edge_id": "E013",
+      "source": "payment_api_gateway",
+      "destination": "secrets_broker",
+      "transition_class": "payment_api_to_secrets",
+      "enabled": true,
+      "description": "Synthetic assumption: the payment API gateway has a configured secrets-broker access path for payment-service credentials."
+    },
+    {
+      "edge_id": "E014",
+      "source": "tenant_host",
+      "destination": "shared_storage_pool",
+      "transition_class": "tenant_shared_storage_access",
+      "enabled": true,
+      "description": "Synthetic assumption: workloads on the tenant host can access a shared storage pool because of the modeled storage attachment and authorization."
+    },
+    {
+      "edge_id": "E015",
+      "source": "tenant_host",
+      "destination": "management_server",
+      "transition_class": "tenant_management_boundary",
+      "enabled": true,
+      "description": "Synthetic assumption: the tenant host can invoke a platform-management boundary due to an overly broad management-plane permission."
+    },
+    {
+      "edge_id": "E016",
+      "source": "tenant_host",
+      "destination": "decoy_integration_host",
+      "transition_class": "tenant_decoy_route",
+      "enabled": true,
+      "description": "Synthetic decoy transition: the tenant host can reach a decoy integration asset; this is not a production dependency."
+    },
+    {
+      "edge_id": "E017",
+      "source": "source_control_service",
+      "destination": "artifact_repository",
+      "transition_class": "source_to_artifact_trust",
+      "enabled": true,
+      "description": "Synthetic assumption: the source-control service can publish or hand off a build artifact to the artifact repository."
+    },
+    {
+      "edge_id": "E018",
+      "source": "artifact_repository",
+      "destination": "management_server",
+      "transition_class": "artifact_to_management_trust",
+      "enabled": true,
+      "description": "Synthetic assumption: a published artifact or repository automation identity can invoke the management server deployment interface."
+    },
+    {
+      "edge_id": "E019",
+      "source": "artifact_repository",
+      "destination": "identity_provider",
+      "transition_class": "artifact_to_identity_trust",
+      "enabled": true,
+      "description": "Synthetic assumption: a build/repository service identity retains access to an identity-provider integration used by deployment automation."
+    },
+    {
+      "edge_id": "E020",
+      "source": "corporate_access_gateway",
+      "destination": "application_service",
+      "transition_class": "corporate_to_application",
+      "enabled": true,
+      "description": "Synthetic assumption: the corporate access gateway permits authenticated users to invoke the internal application tier."
+    },
+    {
+      "edge_id": "E021",
+      "source": "corporate_access_gateway",
+      "destination": "admin_jump_host",
+      "transition_class": "corporate_to_admin_jump",
+      "enabled": true,
+      "description": "Synthetic assumption: the corporate access gateway permits a privileged subset of sessions to reach the administrative jump host."
+    },
+    {
+      "edge_id": "E022",
+      "source": "corporate_access_gateway",
+      "destination": "secrets_broker",
+      "transition_class": "corporate_to_secrets",
+      "enabled": true,
+      "description": "Synthetic assumption: an authenticated corporate session can request selected secrets from the secrets broker."
+    },
+    {
+      "edge_id": "E023",
+      "source": "application_service",
+      "destination": "payment_orchestrator",
+      "transition_class": "application_to_payment",
+      "enabled": true,
+      "description": "Synthetic assumption: the application service holds a service identity accepted by the payment orchestrator."
+    },
+    {
+      "edge_id": "E024",
+      "source": "application_service",
+      "destination": "secrets_broker",
+      "transition_class": "application_to_secrets",
+      "enabled": true,
+      "description": "Synthetic assumption: the application service can request its configured runtime secrets from the secrets broker."
+    },
+    {
+      "edge_id": "E025",
+      "source": "payment_orchestrator",
+      "destination": "payment_card_data_store",
+      "transition_class": "payment_to_card_data",
+      "enabled": true,
+      "description": "Synthetic assumption: the payment orchestrator can write or query the payment-card data store using its service identity."
+    },
+    {
+      "edge_id": "E026",
+      "source": "payment_orchestrator",
+      "destination": "customer_data_store",
+      "transition_class": "payment_to_customer_data",
+      "enabled": true,
+      "description": "Synthetic assumption: the payment orchestrator can access the customer-data store for the modeled payment workflow."
+    },
+    {
+      "edge_id": "E027",
+      "source": "shared_storage_pool",
+      "destination": "customer_data_store",
+      "transition_class": "shared_storage_to_customer_data",
+      "enabled": true,
+      "description": "Synthetic assumption: the shared storage pool has a data-access mapping to the customer-data store; this abstracts an exposure boundary, not block-level behavior."
+    },
+    {
+      "edge_id": "E028",
+      "source": "shared_storage_pool",
+      "destination": "secrets_broker",
+      "transition_class": "shared_storage_to_secrets",
+      "enabled": true,
+      "description": "Synthetic assumption: the shared storage service identity can retrieve a restricted secret set from the secrets broker."
+    },
+    {
+      "edge_id": "E029",
+      "source": "artifact_repository",
+      "destination": "admin_jump_host",
+      "transition_class": "artifact_to_admin_boundary",
+      "enabled": true,
+      "description": "Synthetic assumption: the artifact repository has a deployment trust binding that permits reaching the administrative boundary; this is intentionally high-risk."
+    },
+    {
+      "edge_id": "E030",
+      "source": "admin_jump_host",
+      "destination": "management_server",
+      "transition_class": "admin_to_management",
+      "enabled": true,
+      "description": "Synthetic assumption: an authenticated administrative jump-host session can invoke management-server interfaces."
+    },
+    {
+      "edge_id": "E031",
+      "source": "admin_jump_host",
+      "destination": "identity_provider",
+      "transition_class": "admin_to_identity",
+      "enabled": true,
+      "description": "Synthetic assumption: the administrative jump host can request privileged identity-provider operations under an admin identity."
+    },
+    {
+      "edge_id": "E032",
+      "source": "management_server",
+      "destination": "identity_provider",
+      "transition_class": "management_to_identity",
+      "enabled": true,
+      "description": "Synthetic assumption: the management server has a machine identity accepted by the identity provider for management operations."
+    },
+    {
+      "edge_id": "E033",
+      "source": "management_server",
+      "destination": "backup_control_server",
+      "transition_class": "management_to_backup",
+      "enabled": true,
+      "description": "Synthetic assumption: the management server can invoke backup-control operations under a dedicated service identity."
+    },
+    {
+      "edge_id": "E034",
+      "source": "secrets_broker",
+      "destination": "customer_data_store",
+      "transition_class": "secrets_to_customer_data",
+      "enabled": true,
+      "description": "Synthetic assumption: the secrets broker can return a credential or token that grants the modeled customer-data-store access."
+    },
+    {
+      "edge_id": "E035",
+      "source": "secrets_broker",
+      "destination": "payment_card_data_store",
+      "transition_class": "secrets_to_payment_data",
+      "enabled": true,
+      "description": "Synthetic assumption: the secrets broker can return a credential or token accepted by the payment-card data store."
+    },
+    {
+      "edge_id": "E036",
+      "source": "identity_provider",
+      "destination": "backup_control_server",
+      "transition_class": "identity_to_backup",
+      "enabled": true,
+      "description": "Synthetic assumption: the identity provider can authorize a privileged identity session to the backup-control server."
+    },
+    {
+      "edge_id": "E037",
+      "source": "identity_provider",
+      "destination": "customer_data_store",
+      "transition_class": "identity_to_customer_data",
+      "enabled": true,
+      "description": "Synthetic assumption: the identity provider can authorize a data-access session to the customer-data store."
+    }
+  ]
+}
