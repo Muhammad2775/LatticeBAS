@@ -135,7 +135,7 @@ The application is designed for a 1920 × 1080 display at 100% scaling for the i
 ## Technical Stack
 | Technology | Purpose |
 |---|---|
-| Python 3.14 or above | Sole implementation language |
+| Python 3.14.5 | Sole implementation language and required runtime |
 | CustomTkinter | Desktop GUI |
 | Tkinter | Native file dialogs and Tk integration |
 | NetworkX | Graph layout assistance for visualization; not algorithmic authority |
@@ -149,9 +149,9 @@ Runtime dependencies should remain limited to CustomTkinter, NetworkX, and Matpl
 
 ## System Requirements
 - Windows 10/11 or a compatible desktop environment with Tk support.
-- Python 3.14 or above runtime target.
+- Python 3.14.5 runtime, as pinned in `.python-version` and `pyproject.toml`.
 - 1920 × 1080 display recommended for the fixed-size GUI.
-- Runtime packages installed through the project's UV environment.
+- Runtime packages installed in the project's Python 3.14.5 environment.
 - No network access required for normal simulation.
 
 ## Setup
@@ -161,22 +161,22 @@ git clone https://github.com/Muhammad2775/LatticeBAS.git
 cd LatticeBAS
 ```
 
-Create and synchronize the environment from the committed project metadata:
+Create and synchronize the environment from the project metadata:
 ```bash
 uv sync
 ```
 
-If dependencies have not yet been added to `pyproject.toml`, install the runtime packages during initial project setup and commit the resulting lockfile:
-```bash
-uv add customtkinter networkx matplotlib
-uv add --dev ruff ty
-uv lock
-```
-The exact dependency versions should be frozen only after confirming that the selected Python 3.15 environment resolves and runs them correctly.
+The runtime and development dependencies are already pinned in `pyproject.toml`; do not install them with a separate, unqualified `pip`. The project requires Python 3.14.5 exactly.
+
+In VS Code, use the workspace interpreter `.venv\Scripts\python.exe`. In PowerShell, invoke that same interpreter explicitly so the Python used to launch the app matches the one that has the dependencies:
 
 ## Running the Application
 ```bash
 uv run python LatticeBAS.py
+```
+Or, from PowerShell after creating the project environment:
+```powershell
+.\.venv\Scripts\python.exe .\LatticeBAS.py
 ```
 The GUI opens in its default workspace. Load `Data/EnterpriseDAG.json` and select a scenario, or choose **Guided Demo** to run a bundled example through the same pipeline.
 
@@ -184,6 +184,10 @@ The GUI opens in its default workspace. Load `Data/EnterpriseDAG.json` and selec
 Run the consolidated suite from the repository root:
 ```bash
 uv run python Validation.py
+```
+Or with the VS Code project environment:
+```powershell
+.\.venv\Scripts\python.exe .\Validation.py
 ```
 
 Or:
