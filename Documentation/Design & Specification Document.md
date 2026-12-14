@@ -3,8 +3,8 @@
 **Document type:** Master Engineering Specification (HLD + LLD + SDD + Architecture)  
 **Project:** LatticeBAS  
 **Baseline:** v0.1.0  
-**Document status:** Proposed design baseline; implementation and validation pending  
-**Implementation language:** Python 3.15  
+**Document status:** v0.1.0 implementation-aligned specification; GUI verification remains pending on the target desktop runtime  
+**Implementation language:** Python 3.14.5
 **Application type:** Local desktop simulation and graph-analysis application  
 **Intended repository:** `github.com/Muhammad2775/LatticeBAS`
 
@@ -18,7 +18,7 @@
 | Prepared by | [Student Name] |
 | Institution / Department | [Institution / Department] |
 | Project baseline | v0.1.0 |
-| Last updated | 10 December 2026 |
+| Last updated | 13 December 2026 |
 | Primary implementation constraint | Python-only implementation; one-week POC schedule |
 | Normative language | **MUST** indicates a required v0.1.0 invariant; **SHOULD** indicates the preferred implementation; **MAY** indicates an optional feature. |
 
@@ -27,12 +27,13 @@
 | Revision | Date | Description |
 |---|---|---|
 | 0.1.0 | 10 December 2026 | Initial consolidated problem, architecture, algorithm, interface, GUI, data, and validation baseline. |
+| 0.1.0-r1 | 13 December 2026 | Aligned the implemented DAG forward-cone deletion algorithm, policy mutation semantics, and executed validation record with the source code. |
 
 ## 1. Document Purpose and Engineering Intent
 
 This is the authoritative engineering document for LatticeBAS v0.1.0. It consolidates the problem definition, project scope, system architecture, module boundaries, data contracts, algorithmic foundations, correctness invariants, GUI specification, execution workflow, reporting format, validation methodology, and delivery plan.
 
-The document is intended to guide implementation and code review. It is not a claim that the application or its algorithms have already been implemented, benchmarked, or validated. Test counts, data sizes, performance observations, and delivery dates stated here are targets or design commitments until demonstrated by an executed build.
+The document is the design and implementation contract for the v0.1.0 POC. Algorithm details and interfaces are aligned with the current source files. Executed validation results are recorded separately from targets; successful core tests do not certify the desktop GUI or production readiness.
 
 The implementation MUST preserve the graph and algorithmic invariants in this document. A change to the graph model, source/target semantics, supported update operations, or dynamic-dominator algorithm requires an explicit specification revision before it is accepted into the v0.1.0 baseline.
 
@@ -242,7 +243,7 @@ A dominator is a mandatory **vertex** in this modeled flowgraph. It is not autom
 
 ### 6.4 Reducibility and DAG Support
 
-A DAG is a reducible flowgraph with no back edges. The v0.1.0 graph is therefore within the reducible-flowgraph restriction used by the selected Ramalingam–Reps maintenance approach. This restriction avoids dynamic back-edge and arbitrary-cycle handling. It does not imply that real enterprise networks are naturally acyclic.
+The v0.1.0 graph is restricted to a directed acyclic graph. This removes cycle/back-edge handling from the POC and permits a fixed topological order to be reused after deletions. The DAG restriction does not imply that real enterprise networks are naturally acyclic, nor does it mean the implemented algorithm is the Ramalingam–Reps method.
 
 ### 6.5 Mutation Semantics
 
@@ -590,11 +591,15 @@ The exact class-to-edge mapping for the bundled topology must be fixed in `Scena
 
 ## 11. Dynamic Dominator and Link-Cut Tree Design
 
-### 11.1 Selected Research Foundation
+### 11.1 Research Context and Implemented Algorithm
 
-The primary design reference is G. Ramalingam and T. Reps, **“An Incremental Algorithm for Maintaining the Dominator Tree of a Reducible Flowgraph,” POPL 1994**. Their method maintains dominators as edges are inserted or deleted in a reducible flowgraph and uses a dynamic-tree representation to support dominator-tree operations. A DAG is a supported special case because it contains no back edges. The LCT data-structure foundation is Sleator and Tarjan's **“A Data Structure for Dynamic Trees” (1983)**. The 2019 paper by Georgiadis et al., **“Dynamic Dominators and Low-High Orders in DAGs,”** is included as important DAG-specific research and a comparison point; it is not a claim that all of its algorithms are the selected LCT implementation. [A-1]–[A-3]
+The dynamic-dominator literature provides the theoretical context for this component. Ramalingam and Reps, **“An Incremental Algorithm for Maintaining the Dominator Tree of a Reducible Flowgraph,” POPL 1994**, is retained as a research reference, while Sleator and Tarjan's **“A Data Structure for Dynamic Trees” (1983)** provides the Link-Cut Tree foundation. Georgiadis et al., **“Dynamic Dominators and Low-High Orders in DAGs” (2019)**, is a DAG-specific research comparison point. These references must not be interpreted as proof that the v0.1.0 code is a direct implementation of any one published dynamic-dominator algorithm. [A-1]–[A-3]
 
-The v0.1.0 implementation should use the Ramalingam–Reps affected-set approach specialized to a DAG, with a fixed topological order and a Link-Cut Tree representing the current dominator tree. It must be implemented from the algorithm's defined update rules, not from a hand-waved “recompute descendants” approximation.
+**The algorithm implemented in v0.1.0 is DAG forward-cone affected-region recomputation.** It is a deliberately specialized decremental procedure for a validated DAG and edge deletions only. It does not implement the Ramalingam–Reps sibling-candidate/boundary-cascade procedure, and the project must not attribute the implemented update rules or their complexity to Ramalingam–Reps.
+
+For a deletion of edge `(u, w)`, let `A(w)` be `w` together with every vertex reachable from `w` in the immutable declared topology (including transitions that may already be disabled in the run). This is a conservative forward-cone candidate set. The implementation detaches the old dominator-tree links for currently reachable vertices in that set, removes the set from the current reachability state, then sorts only those candidates by their precomputed topological ranks and processes them in that order. A candidate is reintroduced only if it has at least one active predecessor that is currently source-reachable. Its new immediate dominator is the LCA in the partially rebuilt dominator tree of all such active reachable predecessors.
+
+This method can inspect more vertices than strictly necessary because its forward cone is computed from the declared topology, not only the current active topology. That trade-off makes the affected region simple, deterministic, and safe under deletion-only DAG updates. It may approach a full-graph recomputation when the deleted edge is near the source; it does not promise a small affected set for every deletion.
 
 ### 11.2 Two Separate Structures
 
@@ -659,36 +664,23 @@ The dominator tree remains rooted at the scenario source. The implementation sho
 
 ### 11.5 Decremental Edge-Deletion Procedure
 
-For a deleted active forward edge \((u,w)\), the DAG-specialized procedure follows the two cases described by the Ramalingam–Reps deletion approach:
+For one already-executed deletion of active edge `(u, w)`, the production engine performs the following operation:
 
-**Case A — `w` remains reachable.**
+1. Verify that the graph mutation has already disabled the requested edge and that the event refers to a known transition.
+2. If the edge was already disabled, record an explicit no-op mutation. If its source or destination is already unreachable, record `no_reachable_effect`; no dominator state can change.
+3. Compute the static forward cone `A(w)` from `w`, following every declared edge in the immutable DAG. Disabled edges are included in this candidate discovery, so the candidate region is a safe superset of vertices whose state could be affected.
+4. Record active incoming transitions from outside `A(w)` as boundary diagnostics. These edges are not automatically deleted: they may provide valid alternate paths from the source into the affected region.
+5. For each currently reachable vertex in `A(w)`, cut its current immediate-dominator parent edge from the LCT and remove the corresponding parent/depth/child metadata.
+6. Remove all vertices in `A(w)` from the current source-reachable set.
+7. Traverse the static topological order and process only vertices in `A(w)`, excluding the source. For each candidate, inspect its active incoming transitions. If at least one predecessor is currently source-reachable, compute the candidate's new immediate dominator by folding LCT `LCA` over all such predecessors, mark the candidate reachable, and link it below the resulting parent. Otherwise it remains unreachable.
+8. Compare the resulting state with the preceding snapshot and record newly unreachable vertices, changed immediate dominators, LCT operation counts, boundary diagnostics, and update time.
+9. Publish one mutation snapshot for the requested edge deletion.
 
-1. Remove edge \((u,w)\) from the active enterprise graph.
-2. Determine that `w` still has at least one active predecessor reachable from source `s`.
-3. Form the conservative affected candidate set consisting of the dominator-tree siblings of `w`:
+The algorithm does **not** create induced edge deletions in v0.1.0. A transition from an unreachable vertex to a still-reachable vertex remains in the enterprise graph; it simply cannot contribute to a source-reachable path while its source is unreachable. `boundary_transition_ids` is diagnostic metadata for active incoming transitions from outside the affected region, not a list of transitions that the algorithm disables.
 
-\[
-A=\{v\mid idom(v)=idom(w)\}
-\]
+The forward-cone restriction is sound for this model: a vertex outside `A(w)` cannot be downstream of `w` in the declared DAG. Therefore no source path to such a vertex can contain the deleted edge `(u,w)`, and its source reachability and dominator set are unchanged by this deletion. Within `A(w)`, topological recomputation ensures that all candidate predecessors have already been reconsidered before their destination is processed.
 
-This set includes `w` itself. It is conservative: some candidates may ultimately retain the same immediate dominator.
-4. Process affected candidates in the fixed topological order.
-5. For each candidate still reachable, recompute its immediate dominator from its current reachable active predecessors using LCT LCA queries.
-6. If the computed parent differs from the old parent, update the dominator tree with `cut(v)` followed by `link(v, new_idom)`.
-7. Record each candidate examined and each actual parent change.
-
-**Case B — `w` becomes unreachable.**
-
-1. Remove edge \((u,w)\) from the active enterprise graph.
-2. The currently dominator-subtree rooted at `w` is the set of vertices that have become unreachable through the loss of `w` as an entry point. Record this subtree before detaching it.
-3. Cut `w` from its immediate dominator in the LCT. The represented subtree becomes a separate component; mark its members unreachable and remove them from the active dominator state.
-4. Inspect active forward edges from the newly unreachable region into vertices that remain reachable by other means. Such boundary transitions no longer provide a valid path from the source and must be processed as deletions for their reachable destinations.
-5. Process those outgoing boundary transitions deterministically, applying the appropriate deletion case and recording each derived mutation.
-6. Continue until no newly unreachable boundary transition remains to be processed.
-
-If the edge source `u` is already unreachable before the requested deletion, the deletion cannot affect source-reachable dominators. It is recorded as a no-reachable-effect mutation; the graph state is still updated consistently.
-
-The above is the project-level algorithm contract. Implementation details such as how the affected set is materialized, how subtree membership is enumerated, how boundary transitions are queued, and how a mutation transaction handles exceptions must be specified in code comments and validated against the independent oracle. The implementation MUST NOT substitute a full rebuild after each mutation and call it incremental maintenance.
+If an update raises an internal consistency error, the application aborts the current run rather than presenting a partial result as successful. The caller must discard that run-local graph/engine pair and begin again from the immutable topology; a failed update must never be resumed as though it had committed successfully.
 
 ### 11.6 Topological-Order Invariant
 
@@ -696,9 +688,11 @@ Deleting edges cannot invalidate a topological ordering. Therefore, the topologi
 
 ### 11.7 Complexity Statements
 
-The LCT's link/cut and nearest-common-ancestor operations have logarithmic amortized time in the classical dynamic-tree model. That bound applies to individual dynamic-tree operations, **not** to an entire dominator update. A dominator update may inspect a conservative affected set, multiple predecessor lists, or a boundary-edge set. The total update cost therefore depends on the affected vertices and graph edges. The Ramalingam–Reps analysis gives a bound in terms of the approximate affected set and graph size; the implementation documentation must preserve the qualification and must not claim that every graph deletion costs O(log V). [A-1], [A-2]
+Let `V_A` be the number of vertices in the static forward cone and `E_A` the number of declared transitions scanned while discovering it and its active predecessor lists. Forward-cone discovery and predecessor inspection are linear in the affected region and its inspected edges. Each LCT `link`, `cut`, and `lca` operation has amortized logarithmic cost in the number of represented vertices. A conservative update bound for this implementation is therefore `O((V_A + E_A) log V)` when LCT operations are charged to the affected vertices/edges, plus constant-time bookkeeping per inspected item. This is an implementation-level bound for this forward-cone method, not a Ramalingam–Reps bound.
 
-Because the demo graph is deliberately small, the project will not assume that incremental maintenance is faster than recomputation at the 20–22-node scale. It will compare the incremental procedure with a full-rebuild reference on larger synthetic DAGs to study where the update-locality approach becomes useful.
+The bound is affected-region-sensitive, not a guarantee of sublinear work. For an edge whose destination has most of the graph downstream, `V_A` and `E_A` may be close to `V` and `E`, so the update may approach a full recomputation. LCT logarithmic amortized bounds apply only to individual dynamic-tree operations; they do not make every complete dominator update `O(log V)`.
+
+The 20–22-node bundled topology is a functional demonstration, not a scalability result. The update logic avoids whole-graph copies when identifying changed reachability and old `idom` values, but v0.1.0 materializes a complete immutable snapshot after each mutation for the GUI timeline and audit reports. Snapshot materialization therefore adds `O(V+E)` time per mutation, and retaining all snapshots uses `O(M(V+E))` history memory for `M` mutations. The complete application should not be described as purely affected-region-time or memory until snapshot history is changed to a delta/persistent representation. Larger synthetic DAG benchmarks must report graph size, edge count, affected-region size, initial build time, per-update median/P95 time, full-oracle comparison cost, and memory use. No universal latency target or production-scale claim is made before measurements exist.
 
 ### 11.8 Dominator Engine Invariants
 
@@ -748,10 +742,10 @@ The result set should include:
 | Intermediate chokepoint count | Number of intermediate dominators excluding source and target |
 | Changed immediate dominators | Number of vertices whose `idom` parent changed in the mutation |
 | Affected candidates | Number of candidate vertices examined by the update |
-| Boundary transitions processed | Number of outgoing transitions invalidated by newly unreachable regions |
+| Boundary transitions inspected | Active incoming transitions from outside the affected forward cone; diagnostic only, not induced deletions |
 | LCT operation counts | `link`, `cut`, and `lca` calls |
 | Initial build time | Time to construct the initial dominator tree |
-| Mutation update time | Time for each dynamic edge deletion and its induced processing |
+| Mutation update time | Time for each requested policy edge deletion and its forward-cone recomputation |
 
 Reachability reduction can be reported as:
 
@@ -1016,7 +1010,7 @@ When no node is selected, the inspector displays run summary: source, target, ta
 The bottom region contains:
 
 - Baseline state (`0`).
-- One entry for each explicit or induced edge deletion.
+- One entry for each explicit policy-requested edge deletion.
 - Previous/Next controls and a selectable step list/slider.
 - Current mutation label and affected edge ID.
 - A compact status strip showing validation/run/export state.
@@ -1056,10 +1050,10 @@ Reports/
 The frozen CSV v1 column names, exact column order, data types, row-grain definitions, null and Boolean conventions, timestamp and duration formats, and spreadsheet-formula mitigation are normatively specified in [`CSV-EXPORT-FORMAT.md`](CSV-EXPORT-FORMAT.md). The header tuples are implemented in `LatticeBAS.py` and must remain synchronized with that document.
 
 - **Summary CSV:** exactly one record per run; 31 columns.
-- **Mutations CSV:** one record per explicit or algorithm-induced deletion event; 23 columns.
+- **Mutations CSV:** one record per requested policy deletion event; 23 columns. v0.1.0 does not create induced deletion events.
 - **Dominators CSV:** one record per reachable vertex per saved snapshot; 12 columns.
 
-The canonical JSON details schema is `Documentation/Schemas/RunDetails.schema.json`; the contract and top-level semantics are summarized in [`JSON-SCHEMA.md`](JSON-SCHEMA.md).
+The canonical JSON details schema is `Data/Schemas/RunDetails.schema.json`; the contract and top-level semantics are summarized in [`JSON Schema Input Contracts.md`](JSON%20Schema%20Input%20Contracts.md).
 
 ### 16.3 JSON Details
 
@@ -1079,25 +1073,25 @@ An unreachable target is a valid analytical result. The application exports the 
 
 The system is not complete merely because the GUI opens or a graph is drawn. Each data structure and algorithm must be checked against explicit semantics. The dynamic dominator engine must be differentially checked against an independent recomputation oracle after each tested deletion.
 
-All test cases begin with a `PENDING` status in the execution record. They must not be documented as passed until executed in the implementation environment.
+Test execution status is recorded in the current repository validation output. At the 13 December 2026 development-container run, 46 tests passed with zero failures, errors, or skips. This does not certify GUI operation on the target Windows desktop; that remains a manual verification requirement.
 
 ### 17.2 Consolidated Test File
 
 All deterministic test groups live in `Validation.py`, using Python's standard `unittest` framework. The file may define small fixtures and reference helpers, but should not own production simulation code.
 
-### 17.3 Deterministic Test Budget — 40 Tests
+### 17.3 Deterministic Test Budget — 44 Contract Tests
 
 | ID range | Group | Target count | Coverage |
 |---|---|---:|---|
 | G01–G06 | Graph model and DAG validation | 6 | Valid topology, malformed JSON, duplicate IDs, missing endpoint, self-loop, cycle rejection, stable order, run-local edge state |
 | P01–P06 | Decision tree and policy semantics | 6 | Entry branches, posture branches, criticality modifier, invalid category, deterministic output, explanation/matched edge classes |
-| L01–L10 | Link-Cut Tree | 10 | Singleton, link, cut, rooted LCA, nested tree, sibling LCA, separate components, repeated access, relink after cut, invalid operation rejection |
-| D01–D06 | Initial dominator construction | 6 | Linear chain, diamond, multi-predecessor join, nested dominators, source-only graph, unreachable vertices |
+| L01–L11 | Link-Cut Tree | 11 | Singleton, link, cut, rooted LCA, nested tree, sibling LCA, separate components, repeated access, relink after cut, invalid operation rejection |
+| D01–D07 | Initial dominator construction | 7 | Linear chain, diamond, multi-predecessor join, nested dominators, source-only graph, unreachable vertices |
 | U01–U08 | Decremental dominator updates | 8 | Deletion with alternate predecessor, `idom` change, target disconnect, whole subtree disconnect, boundary edge, sequential deletion, unreachable edge source, no-op/already-disabled deletion |
-| E01–E04 | End-to-end application behavior | 4 | Baseline/hardened run, four-family data loading, output schema, no-path/error visualization/report handling |
-|  | **Total** | **40** |  |
+| E01–E06 | End-to-end application behavior | 6 | Baseline/hardened run, four-family data loading, output schema, no-path/error visualization/report handling |
+|  | **Total** | **44** |  |
 
-The table defines target coverage. During implementation, each named test must be associated with a precise fixture, precondition, operation, expected result, and pass/fail criterion.
+The table defines the deterministic contract-test coverage. Two additional property/regression tests (R01 and R02) cover exhaustive three-vertex DAG deletion orders and 100 seeded randomized DAGs. The current suite therefore contains 46 tests in total. Each test has an explicit fixture, precondition, operation, and pass/fail criterion.
 
 ### 17.4 Independent Fixed-Point Dominator Oracle
 
@@ -1130,6 +1124,7 @@ For every deterministic and randomized mutation state, compare:
 Initial target:
 
 - 100 fixed-seed DAG instances.
+- 300 seeded Link-Cut Tree LCA queries compared against a naive parent-walk oracle.
 - Approximately 10–30 vertices per graph.
 - Random forward edges generated only from lower to higher topological index.
 - A guaranteed source-to-target backbone for the initial state where a reachable-target case is intended.
@@ -1161,7 +1156,7 @@ Use larger synthetic DAGs than the demo topology for timing comparisons. Repeat 
 
 | Technology | Purpose |
 |---|---|
-| Python 3.15 | Sole implementation language and runtime target |
+| Python 3.14.5 | Sole implementation language and required runtime |
 | CustomTkinter | Desktop GUI widgets and dark theme |
 | Tkinter | Native file dialogs and Tk integration |
 | NetworkX | Graph object/layout assistance for visualization; not algorithmic authority |
