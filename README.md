@@ -1,260 +1,138 @@
-# LatticeBAS: Automated Breach-and-Attack Simulator with Dynamic Dominator-Based Lateral Path & Defensive-Chokepoint Analysis
-LatticeBAS is a deterministic, BAS-inspired (Breach-and-Attack-Simulation) enterprise access-transition analysis tool. It models a synthetic enterprise as a directed acyclic graph (DAG), classifies scenarios with a multi-branch symbolic decision tree, and incrementally maintains a dominator tree using a Link-Cut Tree-backed algorithm as defensive controls disable modeled transitions. LatticeBAS is a simulation and analysis POC. It does not execute exploits, scan real networks, harvest credentials, interact with endpoints, or measure live EDR/SIEM detection.
+# LatticeBAS
 
-## Overview
-The purpose of LatticeBAS is to make trust relationships and mandatory access dependencies visible. Given one initial foothold and one target, the application determines which modeled assets are reachable and which intermediate assets occur on every possible source-to-target path. It then applies defensive edge deletions one at a time and records how reachability and immediate-dominator relationships change. The principal graph structure is the **enterprise access-transition DAG**. The derived **dominator tree** is a separate structure. The Link-Cut Tree maintains the dominator tree; it is not used as the enterprise graph or as a shortest-path engine.
+**Automated Breach-and-Attack Simulator with Dynamic Dominator-Based Lateral Path & Defensive-Chokepoint Analysis**
 
-## Project Objectives
-- Classify scenario inputs using a deterministic multi-branch decision tree.
-- Generate an explainable defensive control policy.
-- Validate and load a user-selected JSON topology.
-- Identify source-reachable assets and target dominators.
-- Maintain dominator relationships after sequential edge deletions.
-- Identify mandatory intermediate assets and unreachable subtrees.
-- Display Enterprise Graph and Dominator Tree views in a fixed-size dark desktop GUI.
-- Export graph PNGs and structured CSV/JSON run records.
-- Validate the components individually and as an end-to-end application.
+LatticeBAS is a deterministic, BAS-inspired cybersecurity simulation and analysis application. It models a synthetic enterprise as a directed acyclic access-transition graph (DAG), evaluates scenario inputs through a multi-branch symbolic decision tree, and incrementally maintains source-rooted dominator relationships as defensive policies disable modeled transitions.
 
-## Incident Inspirations (2020–2026)
-LatticeBAS's synthetic problem sets are inspired by five security case families. The incidents are used to motivate graph-modeling problems; the bundled topology does not reproduce any victim's actual environment.
+The project focuses on a specific question:
 
-| Reference case | Modeling lesson for LatticeBAS |
+> From a selected initial foothold, which enterprise assets are reachable, which assets are unavoidable on every modeled path to a target, and how do those properties change as defensive restrictions remove access transitions?
+
+LatticeBAS is a local desktop proof of concept. It does not execute exploits, scan real networks, collect credentials, interact with endpoints, or measure live security-product detection.
+
+## What it demonstrates
+
+- **Synthetic enterprise access modeling:** load and validate a user-selected JSON topology, including asset references, transition endpoints, and the DAG constraint.
+- **Symbolic defensive policy generation:** classify the entry category, defensive posture, and target criticality with an explainable multi-branch decision tree.
+- **Reachability analysis:** determine which assets remain reachable from one selected source.
+- **Dynamic dominator analysis:** identify mandatory intermediate assets and maintain immediate-dominator relationships as transitions are deleted.
+- **Link-Cut Tree integration:** represent and maintain the derived dominator tree; the LCT is not the enterprise graph and does not independently implement the dominator algorithm.
+- **Mutation-level inspection:** examine baseline and intermediate graph states, changed dominators, disconnected assets, and target reachability.
+- **Visual analysis:** inspect the Enterprise Graph and Dominator Tree in a resizable desktop GUI with graph navigation and a mutation timeline.
+- **Auditable outputs:** export graph images and structured CSV/JSON run records.
+
+## How the analysis works
+
+1. Load a JSON enterprise topology and validate its structure and acyclicity.
+2. Select a scenario, initial foothold, target, defensive posture, and target criticality.
+3. Evaluate the symbolic decision tree and obtain a deterministic `ControlPolicy` with blocked transition classes and an explanation trace.
+4. Create a run-local graph state from the immutable baseline topology.
+5. Build the initial source-rooted dominator tree and initialize its Link-Cut Tree representation.
+6. Disable matching active transitions one at a time. After each deletion, update reachability and affected dominator relationships.
+7. Inspect the resulting snapshots in the GUI and export the run evidence.
+
+A vertex `d` dominates a vertex `v` relative to source `s` when every active directed path from `s` to `v` contains `d`. The immediate-dominator relationships form a rooted tree. LatticeBAS maintains this derived tree separately from the enterprise graph.
+
+The displayed witness path is an illustrative valid route found using breadth-first search (BFS). In the unweighted graph it is a minimum-hop path; it is not a weighted-risk route, an optimal attacker strategy, or a prediction of attacker behaviour.
+
+## Architecture
+
+The application uses seven cohesive Python modules:
+
+| Module | Responsibility |
 |---|---|
-| **Visa, Mastercard, and JPMorgan third-party disclosures (November 2026)** | Vendor-hosted customer/marketing data, cross-account trust, dormant integration roles, and shared-provider exposure. Public reporting said payment networks were unaffected and card numbers were not exposed in this event; extortion-posted data was not independently verified. The vendor attribution should not be stated as settled. [Malwarebytes](https://www.malwarebytes.com/blog/data-breaches/2026/11/hackers-leak-data-linked-to-visa-mastercard-and-jpmorgan-customers) · [Reuters](https://www.reuters.com/legal/government/jpmorgan-says-third-party-vendors-targeted-cyberattack-2026-11-19/) · [SecurityScorecard](https://securityscorecard.com/blog/what-the-jpmorgan-chase-visa-and-mastercard-vendor-breach-teaches-us-about-third-party-risk/) |
-| **Qubole cross-account access abuse (October 2026, disclosed November 2026)** | A third-party AWS identity was used to assume customer-created IAM integration roles and access customer resources. This is a separately documented Qubole-related event; public sources do not conclusively prove it was the provider behind every November payment-company disclosure. [Wiz](https://www.wiz.io/blog/qubole-cross-account-access-abused-in-the-wild) |
-| **AI-assisted payment-card data theft reporting (December 2026)** | Exposed payment-service providers, automated vulnerability assessment, credential/data targeting, and sensitive data-store reachability. TechRadar published the specific report on **3 December 2026** (not 4 December). [TechRadar Pro](https://www.techradar.com/pro/security/thousands-of-visa-and-mastercard-payment-cards-and-cvvs-stolen-after-hackers-launch-inexpensive-ai-enabled-cyberattacks) · [Cloudflare 2026 Threat Report](https://cf-assets.www.cloudflare.com/slt3lc6tev37/sWDBUMNVtEJB9ZFLt1dUU/8d69e92de2edfb3bf59e7d21d57e7e1a/Cloudflare-2026-threat-report.pdf) |
-| **Cloudflare Containers cross-tenant disclosure (September 2026)** | Tenant isolation and shared-storage boundaries. Cloudflare described a residual disk-block exposure vulnerability, said it was remediated, and reported no evidence of customer data compromise. This is an isolation-boundary case, not a documented conventional network lateral-movement incident. [Cloudflare](https://blog.cloudflare.com/containers-cross-tenant-vulnerability/) |
-| **SolarWinds Orion compromise (2020)** | Software build/distribution trust, management infrastructure, and downstream enterprise/identity access. [CISA AA20-352A](https://www.cisa.gov/news-events/cybersecurity-advisories/aa20-352a) · [FireEye/Mandiant](https://cloud.google.com/blog/topics/threat-intelligence/evasive-attacker-leverages-solarwinds-supply-chain-compromises-with-sunburst-backdoor) |
-| **Colonial Pipeline legacy VPN access (2021)** | Stale remote-access identities and segmentation between IT and OT. CISA/FBI said the ransomware affected IT and that there was no indication of lateral movement to OT; certain OT systems were proactively disconnected. [CISA/FBI AA21-131A](https://www.cisa.gov/news-events/cybersecurity-advisories/aa21-131a) · [U.S. Senate hearing](https://www.govinfo.gov/content/pkg/CHRG-117shrg46569/html/CHRG-117shrg46569.htm) |
+| `LatticeBAS.py` | Application entry point, controller, run orchestration, mutation sequencing, report assembly, and CSV/JSON export |
+| `GUI.py` | CustomTkinter interface, graph presentation, interaction, timeline, inspector, and graph-image export |
+| `GraphModel.py` | JSON topology loading, graph records, identifier/reference checks, adjacency indexes, DAG validation, topological ordering, and run-local active-edge state |
+| `PolicyTree.py` | Deterministic multi-branch classification, defensive policy generation, and explanation trace |
+| `DominatorEngine.py` | Initial dominator construction, decremental edge-deletion maintenance, reachability, snapshots, and LCT integration |
+| `LinkCutTree.py` | Rooted Link-Cut Tree operations for the derived dominator tree |
+| `Validation.py` | Consolidated tests, independent fixed-point dominator oracle, deterministic fixtures, randomized differential checks, and report-contract validation |
 
-These references map to four scenario families: third-party/SaaS trust; payment-service and automated attack pressure; multi-tenant isolation; and privileged infrastructure/remote access (with separate SolarWinds-inspired and Colonial-inspired presets).
+The project intentionally does not split these responsibilities into separate simulator, reporting, visualization, generic model, or DAG-validator modules. The guided demonstration uses the same application pipeline as an ordinary run.
 
-## Core Concepts
-### Directed Acyclic Access-Transition Graph
-Each vertex represents a modeled asset or access state. Each directed edge represents a permitted or potentially exposed transition. The DAG constraint is deliberate: real networks may contain cycles, but v0.1.0 supports an acyclic progression abstraction and rejects cyclic input.
+## Repository layout
 
-### Multi-Branch Decision Tree
-The symbolic policy engine classifies:
-- Entry category.
-- Defensive posture (Weak / Standard / Hardened).
-- Target criticality (Business / High / Critical).
-It returns a deterministic `ControlPolicy` containing transition classes to disable and an explanation trace. It does not use machine learning.
-
-### Dominator Tree and Link-Cut Tree
-A vertex `d` dominates `v` when every active directed path from source `s` to `v` passes through `d`. The immediate-dominator relationships form a rooted tree. The Link-Cut Tree maintains this derived tree and supports the dynamic-tree operations used by the decremental update procedure.
-
-### Decremental Defensive Analysis
-During a run, the policy removes transitions one at a time. The dominator engine updates the affected dominator relationships and reachability state without rebuilding the entire tree after every deletion. The application records all intermediate states. The witness path displayed by the UI is one illustrative valid route found by BFS. It is not a shortest path, a lowest-risk path, or a prediction of attacker choice.
-
-## Key Features
-- User-selected JSON enterprise topology.
-- Four bundled scenario families with baseline and hardened configurations.
-- One selected initial foothold and one target per run.
-- DAG and schema validation.
-- Multi-branch symbolic decision tree.
-- Initial dominator-tree construction for a DAG.
-- Rooted Link-Cut Tree operations.
-- DAG-specialized decremental edge-deletion maintenance.
-- Enterprise Graph and Dominator Tree visualizations.
-- Fixed-size 1920 × 1080 dark GUI.
-- Mouse-drag panning and pointer-centred scroll-wheel zoom.
-- Mutation timeline and selected-asset inspector.
-- CSV/JSON run records and graph PNG exports.
-- Consolidated deterministic and randomized validation.
-
-## Project Structure
 ```text
 LatticeBAS/
-│
-├── LatticeBAS.py
-├── GUI.py
-├── GraphModel.py
-├── PolicyTree.py
-├── LinkCutTree.py
-├── DominatorEngine.py
-├── Validation.py
-│
 ├── Data/
 │   ├── EnterpriseDAG.json
-│   └── Scenarios.json
-│
+│   ├── Scenarios.json
+│   └── Schemas/
+├── Documentation/
+│   ├── Design & Specification Document.md
+│   ├── Project Setup & Build Guide.md
+│   ├── CSV-EXPORT-FORMAT.md
+│   ├── JSON-SCHEMA.md
+│   └── Schemas/
 ├── Reports/
 │   ├── Graphs/
 │   ├── Runs/
 │   └── Validation/
-│
-├── Documentation/
-│   ├── Design & Specification Document.md
-│   └── LatticeBAS Project Proposal.docx
-│
-├── README.md
+├── DominatorEngine.py
+├── GUI.py
+├── GraphModel.py
+├── LatticeBAS.py
+├── LinkCutTree.py
+├── PolicyTree.py
+├── Validation.py
+├── .python-version
 ├── pyproject.toml
-├── uv.lock
-└── .gitignore
+├── .gitignore
+└── README.md
 ```
 
-### Source File Responsibilities
-| File | Responsibility |
-|---|---|
-| `LatticeBAS.py` | Sole entry point, application controller, dependency wiring, simulation orchestration, mutation sequencing, CSV/JSON export, and guided-demo launch |
-| `GUI.py` | CustomTkinter interface, graph canvases, controls, graph selection/zoom/pan, mutation timeline, and PNG graph export |
-| `GraphModel.py` | JSON parsing, asset/transition records, adjacency/predecessor indexes, schema checks, DAG validation, and deterministic topological order |
-| `PolicyTree.py` | Multi-branch symbolic classifier, defensive policy generation, and explanation trace |
-| `LinkCutTree.py` | Rooted Link-Cut Tree implementation and dynamic forest operations |
-| `DominatorEngine.py` | Initial dominator-tree construction, decremental edge-deletion maintenance, reachability, and LCT integration |
-| `Validation.py` | Consolidated `unittest` suite, independent dominator oracle, deterministic fixtures, randomized differential checks, and validation summary |
+The repository may contain additional documentation, schema, license, or report files; the tree above highlights the primary application structure.
 
-There is no separate `Simulator.py`, `Reporting.py`, `Visualization.py`, `DAGValidator.py`, or generic `Models.py`. The guided demo is a GUI action that uses bundled data and the same production run pipeline. `Validation.py` is test-only; production run orchestration and CSV/JSON export are handled by `LatticeBAS.py`, while graph rendering and PNG export are handled by `GUI.py`.
+## Interface and outputs
 
-## Application Workflow
-1. Launch `LatticeBAS.py`.
-2. Load a JSON topology or run the bundled guided demo.
-3. Validate identifiers, endpoints, schema, and the DAG property.
-4. Select scenario, source, target, defensive posture, and target criticality.
-5. Evaluate the decision tree and preview the resulting policy.
-6. Build the initial dominator tree and initialize the Link-Cut Tree.
-7. Apply policy-matched edge deletions sequentially.
-8. Update reachability and dominator relationships after every deletion.
-9. Inspect target dominators and structural chokepoints.
-10. Generate an illustrative witness path when the target remains reachable.
-11. Export CSV/JSON records and graph PNGs.
+The desktop application uses a restrained dark interface. Its default window size is 1600×900 and it supports ordinary resizing and maximize/restore behaviour. The central graph workspace can expand with the window. The interface provides:
 
-## GUI Design
-The GUI is intentionally restrained:
-- Fixed window: 1920 × 1080.
-- Dark graphite/charcoal base with slate panels.
-- Muted lavender, dusty blue, amber, sage, and rose accents.
-- No neon colours, gradients, glow effects, or animated backgrounds.
-- Left panel: topology file, scenario, source/target, posture, criticality, policy preview, run/demo/validation controls.
-- Centre panel: Enterprise Graph and Dominator Tree tabs.
-- Right panel: selected-asset inspector and target/chokepoint summary.
-- Bottom panel: baseline and mutation timeline with previous/next navigation.
-- Mouse drag pans the graph; scroll-wheel zoom is centred around the pointer; clicking a node selects it.
-The application is designed for a 1920 × 1080 display at 100% scaling for the initial verification build.
+- topology and scenario controls;
+- Enterprise Graph and Dominator Tree views;
+- graph panning, zooming, and node selection;
+- a right-side analysis inspector;
+- a baseline/mutation timeline with snapshot navigation;
+- run, reset, guided-demo, and validation actions.
 
-## Technical Stack
-| Technology | Purpose |
-|---|---|
-| Python 3.14.5 | Sole implementation language and required runtime |
-| CustomTkinter | Desktop GUI |
-| Tkinter | Native file dialogs and Tk integration |
-| NetworkX | Graph layout assistance for visualization; not algorithmic authority |
-| Matplotlib | Interactive graph canvas and PNG export |
-| `unittest` | Consolidated validation suite |
-| UV | Dependency management |
-| Ruff | Linting and formatting |
-| ty | Static type checking |
-| Visual Studio Code | Development environment |
-Runtime dependencies should remain limited to CustomTkinter, NetworkX, and Matplotlib. The core graph, Link-Cut Tree, and dominator algorithms are implemented in project code.
+Generated artifacts are organized beneath `Reports/`:
 
-## System Requirements
-- Windows 10/11 or a compatible desktop environment with Tk support.
-- Python 3.14.5 runtime, as pinned in `.python-version` and `pyproject.toml`.
-- 1920 × 1080 display recommended for the fixed-size GUI.
-- Runtime packages installed in the project's Python 3.14.5 environment.
-- No network access required for normal simulation.
+- `Reports/Graphs/` — exported graph visualizations;
+- `Reports/Runs/` — run summary, mutation, dominator CSVs, and structured JSON details;
+- `Reports/Validation/` — validation output when generated.
 
-## Setup
-Install UV if it is not already available, then clone the repository:
-```bash
-git clone https://github.com/Muhammad2775/LatticeBAS.git
-cd LatticeBAS
-```
+The exact CSV columns and JSON record contract are documented in the accompanying export-format and schema documents.
 
-Create and synchronize the environment from the project metadata:
-```bash
-uv sync
-```
+## Validation and project status
 
-The runtime and development dependencies are already pinned in `pyproject.toml`; do not install them with a separate, unqualified `pip`. The project requires Python 3.14.5 exactly.
+The completed v0.1.0 implementation has a consolidated **47-test** validation suite. Its coverage includes graph and data contracts, policy branches, Link-Cut Tree operations, initial dominator construction, decremental updates, report generation, end-to-end scenarios, and differential comparison against an independent fixed-point dominator oracle.
 
-In VS Code, use the workspace interpreter `.venv\Scripts\python.exe`. In PowerShell, invoke that same interpreter explicitly so the Python used to launch the app matches the one that has the dependencies:
+The project was also evaluated against exported run snapshots. The independent review covered 386 snapshots and 354 mutation events across the supplied run records, with no reachability or dominator discrepancies found in that evaluation. These figures describe the reviewed evidence set, not a universal proof for every possible graph size or topology.
 
-## Running the Application
-```bash
-uv run python LatticeBAS.py
-```
-Or, from PowerShell after creating the project environment:
-```powershell
-.\.venv\Scripts\python.exe .\LatticeBAS.py
-```
-The GUI opens in its default workspace. Load `Data/EnterpriseDAG.json` and select a scenario, or choose **Guided Demo** to run a bundled example through the same pipeline.
+The performance benchmark is diagnostic and uses a defined synthetic DAG workload. It showed incremental updates outperforming full fixed-point recomputation for the tested workload and sizes. It is not a claim of a universal asymptotic speedup or production-scale performance.
 
-## Running Validation
-Run the consolidated suite from the repository root:
-```bash
-uv run python Validation.py
-```
-Or with the VS Code project environment:
-```powershell
-.\.venv\Scripts\python.exe .\Validation.py
-```
+## Scope and limitations
 
-Or:
-```bash
-uv run python -m unittest Validation -v
-```
-
-The target is approximately 40 deterministic tests, supplemented by randomized Link-Cut Tree reference testing and randomized DAG differential testing against a fixed-point dominator oracle. Tests remain pending until executed; the README does not claim they pass before implementation and execution.
-
-## Outputs
-LatticeBAS creates the following folders as required:
-- `Reports/Graphs/`: Enterprise Graph and Dominator Tree PNG images.
-- `Reports/Runs/`: Run summary CSV, mutation CSV, dominator CSV, and structured JSON details.
-- `Reports/Validation/`: Optional validation execution summary.
-An unreachable target is a valid result. The application still saves the graph and run record, with no witness path.
-
-## Validation Scope
-The consolidated validation suite covers:
-- Graph JSON schema and DAG invariants.
-- Decision-tree branches and policy semantics.
-- Link-Cut Tree link, cut, LCA, connectivity, and root behavior.
-- Initial dominator-tree construction.
-- Decremental edge-deletion updates.
-- Reachability and target-dominator consistency.
-- CSV/JSON schema and graph-output behavior.
-- End-to-end scenario regression.
-- Randomized differential comparison after each deletion.
-The independent oracle recomputes dominator sets from the fixed-point definition without using the production Link-Cut Tree or dynamic update implementation.
-
-## Known Limitations
-- Only directed acyclic access-transition graphs are supported.
-- Only one source and one target are analyzed per run.
-- Only edge deletions are supported during a run.
+- Only directed acyclic access-transition graphs are supported; cyclic input is rejected.
+- One initial source and one target are analyzed per run.
+- Only edge deletions are supported during a run; insertions and node mutations are outside v0.1.0.
 - The graph is an access/exposure abstraction, not a packet-level network map.
-- Dominators identify mandatory vertices; they do not enumerate or rank all routes.
-- Witness paths are illustrative and not optimized.
-- Synthetic edges do not prove real-world exploitability.
-- No real networks, credentials, endpoints, EDR, or SIEM integrations are involved.
-- No ML/SLM/LLM is used.
+- Dominators identify mandatory vertices; they do not enumerate or rank every route.
+- Synthetic transitions do not establish real-world exploitability or prove that a historical incident followed the modeled path.
+- The application does not connect to live networks, cloud IAM, endpoints, EDR, or SIEM systems.
+- No machine learning, SLM, or LLM is used.
 
-## Project Status
-LatticeBAS v0.1.0 is a **design and implementation baseline**. The planned deliverables and test targets are not evidence of completed implementation or passing tests. Actual status will be updated in the repository only after the corresponding code and validation runs exist.
+## Documentation
 
-## References
-### Dynamic-Graph Foundations
-1. G. Ramalingam and T. Reps, “An Incremental Algorithm for Maintaining the Dominator Tree of a Reducible Flowgraph,” POPL 1994. [DOI](https://doi.org/10.1145/174675.177905) · [Microsoft Research](https://www.microsoft.com/en-us/research/publication/incremental-algorithm-maintaining-dominator-tree-reducible-flowgraph/).
-2. D. D. Sleator and R. E. Tarjan, “A Data Structure for Dynamic Trees,” *Journal of Computer and System Sciences*, 26(3), 1983. [DOI](https://doi.org/10.1016/0022-0000(83)90006-5).
-3. L. Georgiadis et al., “Dynamic Dominators and Low-High Orders in DAGs,” ESA 2019. [DOI](https://doi.org/10.4230/LIPIcs.ESA.2019.50).
+- [Design & Specification Document](Documentation/Design%20%26%20Specification%20Document.md) — authoritative requirements, architecture, algorithms, invariants, interfaces, data/report contracts, GUI, validation, and limitations.
+- [Project Setup & Build Guide](Documentation/Project%20Setup%20%26%20Build%20Guide.md) — clone, environment, dependency installation, IDE setup, launch, validation, optional development tools, and troubleshooting.
+- [CSV Export Format](Documentation/CSV-EXPORT-FORMAT.md) — frozen CSV output contracts.
+- [JSON Schema Documentation](Documentation/JSON-SCHEMA.md) — input/output schema overview.
 
-### Incident and Threat References
-4. Malwarebytes, “Hackers leak data linked to Visa, Mastercard, and JPMorgan customers,” 20 Nov 2026. [Link](https://www.malwarebytes.com/blog/data-breaches/2026/11/hackers-leak-data-linked-to-visa-mastercard-and-jpmorgan-customers).
-5. SecurityScorecard, “What the JPMorgan Chase, Visa, and Mastercard Vendor Breach Teaches Us About Third-Party Risk,” 24 Nov 2026. [Link](https://securityscorecard.com/blog/what-the-jpmorgan-chase-visa-and-mastercard-vendor-breach-teaches-us-about-third-party-risk/).
-6. Wiz, “Trusted by Default: Qubole Cross-Account Access Abused in the Wild,” 9 Nov 2026. [Link](https://www.wiz.io/blog/qubole-cross-account-access-abused-in-the-wild).
-7. Reuters, “JPMorgan, Visa, Mastercard say third-party vendors targeted in cyberattack,” 19 Nov 2026. [Link](https://www.reuters.com/legal/government/jpmorgan-says-third-party-vendors-targeted-cyberattack-2026-11-19/).
-8. TechRadar Pro, AI-enabled payment-card theft reporting, 3 Dec 2026. [Link](https://www.techradar.com/pro/security/thousands-of-visa-and-mastercard-payment-cards-and-cvvs-stolen-after-hackers-launch-inexpensive-ai-enabled-cyberattacks).
-9. Cloudflare, *2026 Cloudflare Threat Report*. [PDF](https://cf-assets.www.cloudflare.com/slt3lc6tev37/sWDBUMNVtEJB9ZFLt1dUU/8d69e92de2edfb3bf59e7d21d57e7e1a/Cloudflare-2026-threat-report.pdf).
-10. Cloudflare, “How Cloudflare addressed a cross-tenant data exposure vulnerability in Containers,” 24 Sep 2026. [Link](https://blog.cloudflare.com/containers-cross-tenant-vulnerability/).
-11. Cloudflare, “Vulnerability transparency: strengthening security through responsible disclosure,” 16 May 2025. [Link](https://blog.cloudflare.com/vulnerability-transparency-strengthening-security-through-responsible/).
-12. CISA, Alert AA20-352A on the SolarWinds Orion supply-chain compromise, 17 Dec 2020. [Link](https://www.cisa.gov/news-events/cybersecurity-advisories/aa20-352a).
-13. FireEye/Mandiant, “Highly Evasive Attacker Leverages SolarWinds Supply Chain to Compromise Multiple Global Victims With SUNBURST Backdoor,” 13 Dec 2020. [Link](https://cloud.google.com/blog/topics/threat-intelligence/evasive-attacker-leverages-solarwinds-supply-chain-compromises-with-sunburst-backdoor).
-14. CISA/FBI, Alert AA21-131A on DarkSide ransomware and the Colonial Pipeline incident, 11 May 2021. [Link](https://www.cisa.gov/news-events/cybersecurity-advisories/aa21-131a).
-15. U.S. Senate Committee on Homeland Security and Governmental Affairs, Colonial Pipeline hearing, 8 Jun 2021. [Link](https://www.govinfo.gov/content/pkg/CHRG-117shrg46569/html/CHRG-117shrg46569.htm).
+## Incident inspirations
 
-# Disclaimer
-This project is designed strictly for learning purposes and must not be considered a competitor to a professional SIEM etc.
+The synthetic scenario families are motivated by public reporting and research concerning third-party trust, payment-service exposure, tenant isolation, software supply-chain compromise, and legacy remote access. These cases motivate modeling assumptions; they are not exact reconstructions of victim environments. The Design & Specification Document records the incident-specific qualifications and references.
 
-# Contact
-For questions, feedback, feature requests, or technical discussions, please use the repository's **Discussions** section.
+## License
 
-For urgent matters, contact the repository owner at: **muhammad.moazzam2775@gmail.com**
+LatticeBAS is distributed under the license included in the repository. See [`LICENSE`](LICENSE) for the applicable terms.
